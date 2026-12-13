@@ -41,7 +41,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Aikido Safe Chain
         run: ./scripts/install-safe-chain.sh --ci
@@ -172,7 +172,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       # Aikido Safe Chain — malware + 48h minimum package age on the pnpm shim
@@ -214,7 +214,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -302,7 +302,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -598,7 +598,7 @@ jobs:
         if: steps.scope.outputs.in-scope == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain

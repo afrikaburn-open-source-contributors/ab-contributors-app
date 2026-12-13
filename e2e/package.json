@@ -19,8 +19,8 @@
     "@playwright/test": "1.65.2",
     "@quagga/eslint-config": "workspace:*",
     "@quagga/typescript-config": "workspace:*",
-    "@types/node": "^25.9.1",
-    "eslint": "^10.16.0",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.11.0",
     "typescript": "^6.0.3"
   }
 }
