@@ -287,11 +287,12 @@ describe("loadCampRoster — an authorised viewer", () => {
     expect(gone.username).toBeNull();
     expect(gone.bioStatus).toBe("none");
 
+    // The departed account stays on the roster but out of every count (#82).
     expect(page!.stats).toMatchObject({
-      total: 3,
+      total: 2,
       newcomers: 1,
       returning: 1,
-      unknown: 1,
+      unknown: 0,
       biosComplete: 1,
     });
     // Baseline is not a filter option; officer and custom roles are.
@@ -337,7 +338,7 @@ describe("loadCampRoster — an authorised viewer", () => {
     });
     expect(page!.filter.bio).toBe("complete");
     expect(page!.roster.rows.map((r) => r.userId)).toEqual([ALICE]);
-    expect(page!.stats.total).toBe(3);
+    expect(page!.stats.total).toBe(2);
   });
 
   it("filters by a project role of this camp", async () => {
@@ -410,7 +411,7 @@ describe("loadCampRoster — former members", () => {
     ]);
     expect(stubs.assignmentStatuses).toEqual(["current"]);
     expect(page!.stats.former).toBe(2);
-    expect(page!.stats.total).toBe(3);
+    expect(page!.stats.total).toBe(2);
   });
 
   it("status=former lists the FORMER rows, with their roles held, and keeps stats on the camp", async () => {
@@ -438,7 +439,7 @@ describe("loadCampRoster — former members", () => {
       { id: KITCHEN, name: "Kitchen" },
     ]);
     // The card still describes the CURRENT camp.
-    expect(page!.stats.total).toBe(3);
+    expect(page!.stats.total).toBe(2);
     expect(page!.stats.former).toBe(1);
 
     const reads = membershipReads();

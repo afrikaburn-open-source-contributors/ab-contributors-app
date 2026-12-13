@@ -189,6 +189,7 @@ async function loadRosterMembers(
               departureDate: row.departureDate ?? null,
             }
           : null,
+      departed: sanitized,
     };
   });
 }

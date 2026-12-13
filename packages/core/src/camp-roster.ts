@@ -343,6 +343,9 @@ export interface RosterMemberInput {
   bio: { completedAt: Date | null; firstTime: boolean } | null;
   /** This edition's logistics, or null when the member has set none. */
   logistics: MemberLogistics | null;
+  /** True when the account was deleted (sanitised). The row still shows on
+   * the roster as a departed account, but the stats card never counts it. */
+  departed: boolean;
 }
 
 /** One roster row, as the page and the export read it. */
@@ -603,17 +606,23 @@ export interface CampRosterStats {
  * choice, and it never leaves this function except as a count.
  */
 export function deriveCampRosterStats(
-  members: readonly Pick<RosterMemberInput, "bio" | "logistics">[],
+  members: readonly Pick<
+    RosterMemberInput,
+    "bio" | "logistics" | "departed"
+  >[],
   officers: OutstandingOfficers | null,
   formerCount = 0,
 ): CampRosterStats {
+  // A deleted (sanitised) account is no longer a camper: it counts towards
+  // no total, no new/returning split and no build or strike number.
+  const counted = members.filter((m) => !m.departed);
   let newcomers = 0;
   let returning = 0;
   let unknown = 0;
   let biosComplete = 0;
   let joiningBuild = 0;
   let joiningStrike = 0;
-  for (const m of members) {
+  for (const m of counted) {
     if (m.logistics?.joiningBuild) joiningBuild += 1;
     if (m.logistics?.joiningStrike) joiningStrike += 1;
     if (!m.bio) {
@@ -625,7 +634,7 @@ export function deriveCampRosterStats(
     if (m.bio.completedAt != null) biosComplete += 1;
   }
   return {
-    total: members.length,
+    total: counted.length,
     newcomers,
     returning,
     unknown,

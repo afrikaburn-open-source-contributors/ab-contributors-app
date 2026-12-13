@@ -175,20 +175,23 @@ to 🚧; COMM-012 stays 🚧 with its gap description updated.
 
 ## 5. Camper statistics 🚧
 
-**Requirement IDs:** 🚧 STATS-017, STATS-018, STATS-019, STATS-022, STATS-024, STATS-025 · ❌ STATS-001–STATS-016, STATS-020, STATS-021, STATS-023, STATS-026–STATS-031 _(Requirements §5 — distinct from the org-facing status board, [`17-org-status-board.md`](17-org-status-board.md))_
+**Requirement IDs:** ✅ STATS-017, STATS-018, STATS-019, STATS-022, STATS-024, STATS-025 · ❌ STATS-001–STATS-016, STATS-020, STATS-021, STATS-023, STATS-026–STATS-031 _(Requirements §5 — distinct from the org-facing status board, [`17-org-status-board.md`](17-org-status-board.md))_
 
 The camp roster shows a stats card (`deriveCampRosterStats`): total campers
 (STATS-017), new (STATS-018) and returning (STATS-019) campers from the bio's
 first-time flag, completed bios (STATS-022, read as bio completion rather
 than an onboarding flow), and build- and strike-team numbers (STATS-024/025)
-from members' own logistics. All six are 🚧: the counts still include
-deleted (sanitised) accounts — source fix `b3bcb7f` is not ported; see
+from members' own logistics. Deleted (sanitised) accounts stay on the
+roster but are left out of every count (#82); see
 [Spec 03](../specifications/03-camp-roster-and-placement-notify.md). There
 are no per-camper statistics (STATS-001–016), nothing counts shift sign-ups,
 and nothing counts things that do not exist yet (fees, tickets, passes).
 
 **Updated by port-wave cluster 3 (Spec 03).** STATS-017/018/019/022/024/025
 moved from ❌ to 🚧.
+
+**Updated by #82.** STATS-017/018/019/022/024/025 moved from 🚧 to ✅: the
+stats card no longer counts deleted (sanitised) accounts.
 
 ## 6. Shift management 🚧
 

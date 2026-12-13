@@ -87,6 +87,7 @@ function member(overrides: Partial<RosterMemberInput> = {}): RosterMemberInput {
     projectRoles: [],
     bio: { completedAt: new Date("2027-01-10T00:00:00Z"), firstTime: false },
     logistics: null,
+    departed: false,
     ...overrides,
   };
 }
@@ -665,6 +666,36 @@ describe("deriveCampRosterStats", () => {
       former: 0,
       officers: { applies: false, filled: 0, required: 0 },
     });
+  });
+
+  it("leaves deleted (sanitised) accounts out of every count", () => {
+    const departed = member({
+      membershipId: "m-gone",
+      userId: "user-gone",
+      displayName: "Deleted account",
+      username: null,
+      bio: { completedAt: new Date("2027-01-10T00:00:00Z"), firstTime: true },
+      logistics: {
+        joiningBuild: true,
+        joiningStrike: true,
+        arrivalDate: null,
+        departureDate: null,
+      },
+      departed: true,
+    });
+    const without = deriveCampRosterStats(ROSTER, null);
+    const withDeparted = deriveCampRosterStats([...ROSTER, departed], null);
+    expect(withDeparted).toEqual(without);
+    // The same member, still holding an account, would move every count.
+    const live = deriveCampRosterStats(
+      [...ROSTER, { ...departed, departed: false }],
+      null,
+    );
+    expect(live.total).toBe(without.total + 1);
+    expect(live.newcomers).toBe(without.newcomers + 1);
+    expect(live.biosComplete).toBe(without.biosComplete + 1);
+    expect(live.joiningBuild).toBe(without.joiningBuild + 1);
+    expect(live.joiningStrike).toBe(without.joiningStrike + 1);
   });
 
   it("reports the former-member count it is given, as a number only", () => {
