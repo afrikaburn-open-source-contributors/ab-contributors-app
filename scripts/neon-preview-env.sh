@@ -359,8 +359,10 @@ fi
 redeploy_project() {
   local project_id="$1"
   local deps=""
+  local dep=""
   local dep_url=""
   local dep_id=""
+  local dep_name=""
   local resp=""
   local new_id=""
 
@@ -368,29 +370,24 @@ redeploy_project() {
     "${vercel_api}/v6/deployments?projectId=${project_id}&limit=30&teamId=${VERCEL_ORG_ID}" || true)"
 
   if ! printf '%s' "$deps" | jq -e '.deployments' >/dev/null 2>&1; then
-    echo "  warning: could not list deployments for ${project_id}; skip redeploy"
+    echo "::warning::could not list deployments for ${project_id}; skip redeploy (next push will pick up env)"
     printf '%s\n' "$deps" | head -c 300
     echo
     return 0
   fi
 
   # meta keys vary by git provider / Vercel version.
-  dep_url="$(printf '%s' "$deps" | jq -r --arg ref "$HEAD_REF" '
+  dep="$(printf '%s' "$deps" | jq -c --arg ref "$HEAD_REF" '
     [.deployments[]?
       | select(
           (.meta.gitBranch // .meta.githubCommitRef // .meta.gitlabBranch // "") == $ref
         )
       | select((.target // "") != "production")
-    ][0].url // empty
+    ][0] // empty
   ' || true)"
-  dep_id="$(printf '%s' "$deps" | jq -r --arg ref "$HEAD_REF" '
-    [.deployments[]?
-      | select(
-          (.meta.gitBranch // .meta.githubCommitRef // .meta.gitlabBranch // "") == $ref
-        )
-      | select((.target // "") != "production")
-    ][0].uid // empty
-  ' || true)"
+  dep_url="$(printf '%s' "$dep" | jq -r '.url // empty' 2>/dev/null || true)"
+  dep_id="$(printf '%s' "$dep" | jq -r '.uid // empty' 2>/dev/null || true)"
+  dep_name="$(printf '%s' "$dep" | jq -r '.name // empty' 2>/dev/null || true)"
 
   if [ -z "${dep_url}" ] && [ -z "${dep_id}" ]; then
     echo "  no existing preview deployment for ${HEAD_REF} on ${project_id} — skip redeploy"
@@ -406,17 +403,31 @@ redeploy_project() {
     echo "  warning: vercel redeploy CLI failed; trying API"
   fi
 
+  # A failed redeploy leaves the branch's current preview built WITHOUT the
+  # env just written, while the job stays green. Annotate (::warning::) so it
+  # shows on the run page instead of only deep in the log.
   if [ -z "${dep_id}" ]; then
-    echo "  warning: no deployment id to redeploy; next push will pick up env"
+    echo "::warning::no deployment id to redeploy on ${project_id}; next push will pick up env"
+    return 0
+  fi
+
+  # POST /v13/deployments REQUIRES `name` (the project name), even when
+  # `deploymentId` names the deployment to redeploy: without it Vercel answers
+  # 400 "missing required property `name`". That is what every CI redeploy did
+  # until issue #95. Use the deployment's own name. `target` is left out on
+  # purpose: omitted means preview, and these are never production (filtered
+  # above).
+  if [ -z "${dep_name}" ]; then
+    echo "::warning::deployment ${dep_id} on ${project_id} has no name to redeploy with; next push will pick up env"
     return 0
   fi
 
   resp="$(curl -sS "${curl_opts[@]}" "${auth_vercel[@]}" -X POST \
-    -d "$(jq -n --arg id "$dep_id" '{deploymentId:$id}')" \
+    -d "$(jq -n --arg id "$dep_id" --arg name "$dep_name" '{deploymentId:$id, name:$name}')" \
     "${vercel_api}/v13/deployments?teamId=${VERCEL_ORG_ID}&forceNew=1" || true)"
-  new_id="$(printf '%s' "$resp" | jq -r '.id // .uid // empty' || true)"
+  new_id="$(printf '%s' "$resp" | jq -r '.id // .uid // empty' 2>/dev/null || true)"
   if [ -z "${new_id}" ]; then
-    echo "  warning: redeploy response did not include id (next push will pick up env)"
+    echo "::warning::redeploy failed on ${project_id}; next push will pick up env"
     printf '%s\n' "$resp" | head -c 400
     echo
   else

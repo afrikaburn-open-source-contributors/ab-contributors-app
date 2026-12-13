@@ -54,7 +54,9 @@ jobs:
   # scripts/neon-preview-cleanup.sh can delete branches in the Neon project
   # whose primary branch is production. turbo never runs it, so without this
   # job its guards (never primary/protected, exact name match, fail closed)
-  # would be pinned by nothing. Offline: curl/gh are stubbed, no secrets.
+  # would be pinned by nothing. scripts/neon-preview-env.sh redeploys Vercel
+  # previews; its redeploy body is pinned here because it failed silently on
+  # every run checked (issue #95). Offline: curl/gh are stubbed, no secrets.
   scripts-test:
     name: shell script tests
     runs-on: ubuntu-latest
@@ -65,6 +67,9 @@ jobs:
 
       - name: neon-preview-cleanup.sh
         run: bash scripts/__tests__/neon-preview-cleanup.test.sh
+
+      - name: neon-preview-env.sh
+        run: bash scripts/__tests__/neon-preview-env.test.sh
 
   # WHETHER THE E2E FLEET IS IN SCOPE FOR THIS CHANGE.
   #
