@@ -1072,6 +1072,10 @@ Security requirements should include:
 - **SEC-021** Consent records
 - **SEC-022** Payment security
 - **SEC-023** Incident and breach procedures
+- **SEC-024** Sign in with an existing AfrikaBurn identity, so participants do not need new credentials
+- **SEC-025** Contributors App members can sign in to the container and gas apps with their Contributors App identity; those apps keep their own sign-in for everyone else
+
+> 📝 **Note (2026-12-13):** `SEC-024` and `SEC-025` are not built yet, although §19 as a whole is marked Implemented. See [Decision 019](decisions-record/decision-019-accepted-unified-login-with-afrikaburn-identity.md) and [Spec 08](../specifications/08-sign-in-with-afrikaburn.md).
 
 ---
 

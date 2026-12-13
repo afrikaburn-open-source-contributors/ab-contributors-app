@@ -77,3 +77,9 @@ Source: Theme Camp App WhatsApp group, 2026-09-29 (Tim Doyle added Havon August)
 
 - Havon joined the working-group WhatsApp. Graeme described him as running the relevant AfrikaBurn department and under pressure finishing the new backend / submission architecture for the next cycle.
 - Contact channel is open; a dedicated IT / architecture alignment meeting is still the ratification path for this decision. Status stays **proposed**.
+
+## Update 2026-12-13 — Unified login agreed (Decision 019)
+Source: agreement between Graeme Allan and Beyers Nel, recorded in [Decision 019](decision-019-accepted-unified-login-with-afrikaburn-identity.md).
+
+- The working group's side of the identity question is settled. The Contributors App signs people in with the AfrikaBurn identity they already have (`SEC-024`). Its members can use that identity on the container and gas apps, which keep their own sign-in for people outside the community (`SEC-025`).
+- AfrikaBurn IT has not yet agreed to the connection or issued a client. The wider architecture question also stays open. Status stays **proposed**.
