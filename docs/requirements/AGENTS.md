@@ -2,7 +2,7 @@
 
 ## Mission
 
-This folder (`docs/requirements/` inside the `ab-tc-app` monorepo) is the
+This folder (`docs/requirements/` inside the `ab-contributors-app` monorepo) is the
 intelligence memory and architecture log for **product requirements**. The
 monorepo root `AGENTS.md` governs engineering process for the apps; **this file
 governs only the Requirements corpus.**
@@ -25,7 +25,7 @@ If a change cannot be traced, linked, and justified, it is incomplete.
   as-built / research until migrated). Engineering **HOW** decisions live in
   `docs/engineering-decisions/`, not here.
 - **No task tracking in this corpus.** Engineering work is tracked via GitHub
-  issues on [afrikaburn-open-source-contributors/ab-tc-app](https://github.com/afrikaburn-open-source-contributors/ab-tc-app).
+  issues on [afrikaburn-open-source-contributors/ab-contributors-app](https://github.com/afrikaburn-open-source-contributors/ab-contributors-app).
 - **When Requirements may change:** only when meetings, discussions, and/or
   decisions are recorded that affect product intent. Do not invent behaviour
   here to match an implementation you already shipped without a paper trail.

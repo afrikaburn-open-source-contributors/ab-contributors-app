@@ -12,7 +12,7 @@ import {
   syncGithubLabels,
 } from "../packages/core/src/report-server/labels-sync";
 
-const DEFAULT_REPO = "afrikaburn-open-source-contributors/ab-tc-app";
+const DEFAULT_REPO = "afrikaburn-open-source-contributors/ab-contributors-app";
 
 async function main(): Promise<void> {
   const token = process.env.GITHUB_TOKEN;

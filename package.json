@@ -4,11 +4,11 @@
   "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/afrikaburn-open-source-contributors/ab-tc-app.git"
+    "url": "git+https://github.com/afrikaburn-open-source-contributors/ab-contributors-app.git"
   },
-  "homepage": "https://github.com/afrikaburn-open-source-contributors/ab-tc-app#readme",
+  "homepage": "https://github.com/afrikaburn-open-source-contributors/ab-contributors-app#readme",
   "bugs": {
-    "url": "https://github.com/afrikaburn-open-source-contributors/ab-tc-app/issues"
+    "url": "https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/issues"
   },
   "version": "0.0.0",
   "description": "AfrikaBurn Theme Camp App (Quagga Portal) \u2014 participant + org apps for theme-camp registration and entitlements",
