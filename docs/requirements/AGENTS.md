@@ -25,7 +25,7 @@ If a change cannot be traced, linked, and justified, it is incomplete.
   as-built / research until migrated). Engineering **HOW** decisions live in
   `docs/engineering-decisions/`, not here.
 - **No task tracking in this corpus.** Engineering work is tracked via GitHub
-  issues on [afrikaburn-theme-camp-app/ab-tc-app](https://github.com/afrikaburn-theme-camp-app/ab-tc-app).
+  issues on [afrikaburn-open-source-contributors/ab-tc-app](https://github.com/afrikaburn-open-source-contributors/ab-tc-app).
 - **When Requirements may change:** only when meetings, discussions, and/or
   decisions are recorded that affect product intent. Do not invent behaviour
   here to match an implementation you already shipped without a paper trail.

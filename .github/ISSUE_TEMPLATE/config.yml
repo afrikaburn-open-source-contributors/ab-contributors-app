@@ -3,8 +3,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Found a security problem?
-    url: https://github.com/afrikaburn-theme-camp-app/ab-tc-app/security/advisories/new
+    url: https://github.com/afrikaburn-open-source-contributors/ab-tc-app/security/advisories/new
     about: Report it privately, never in a public issue. The deployment is live and has real people's data in it — see SECURITY.md.
   - name: Not sure it's a bug?
-    url: https://github.com/afrikaburn-theme-camp-app/ab-tc-app/discussions
+    url: https://github.com/afrikaburn-open-source-contributors/ab-tc-app/discussions
     about: Ask first. "Is this meant to work like this?" is a good question and costs nobody anything.

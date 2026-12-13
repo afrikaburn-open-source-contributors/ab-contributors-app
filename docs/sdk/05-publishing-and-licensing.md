@@ -267,11 +267,11 @@ script: it has no emit, and adding one would put it in the apps' build path for 
   "engines": { "node": ">=20" },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/afrikaburn-theme-camp-app/ab-tc-app.git",
+    "url": "git+https://github.com/afrikaburn-open-source-contributors/ab-tc-app.git",
     "directory": "packages/sdk"
   },
-  "homepage": "https://github.com/afrikaburn-theme-camp-app/ab-tc-app/tree/main/packages/sdk#readme",
-  "bugs": "https://github.com/afrikaburn-theme-camp-app/ab-tc-app/issues",
+  "homepage": "https://github.com/afrikaburn-open-source-contributors/ab-tc-app/tree/main/packages/sdk#readme",
+  "bugs": "https://github.com/afrikaburn-open-source-contributors/ab-tc-app/issues",
   "keywords": ["afrikaburn", "burn", "theme-camp", "sdk", "api-client"],
   "publishConfig": {
     "access": "public",
@@ -384,7 +384,7 @@ export {};
   "engines": { "node": ">=20" },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/afrikaburn-theme-camp-app/ab-tc-app.git",
+    "url": "git+https://github.com/afrikaburn-open-source-contributors/ab-tc-app.git",
     "directory": "packages/sdk-react"
   },
   "publishConfig": { "access": "public", "provenance": true },
@@ -610,7 +610,7 @@ The Quagga Portal server, apps and domain packages from which this SDK's
 vocabulary is derived are licensed separately under the Functional Source
 License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2). No FSL-licensed
 code is included in this distribution. See
-https://github.com/afrikaburn-theme-camp-app/ab-tc-app/blob/main/LICENSE
+https://github.com/afrikaburn-open-source-contributors/ab-tc-app/blob/main/LICENSE
 ```
 
 **Modified:**
@@ -1199,7 +1199,7 @@ touches only the two published packages and produces no version churn anywhere e
   "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
   "changelog": [
     "@changesets/changelog-github",
-    { "repo": "afrikaburn-theme-camp-app/ab-tc-app" },
+    { "repo": "afrikaburn-open-source-contributors/ab-tc-app" },
   ],
   "commit": false,
   "access": "public",
@@ -1250,7 +1250,7 @@ surface each scope gates, and the response DTO types — and each has its own ru
 unless the changeset is `major`"): the emitted scope→operation registry is committed; a job diffs
 it against the last published version's registry (fetched from the tarball on npm), and if any
 operation's required scope changed, it asserts a `major` changeset exists in `.changeset/`. Until
-that job exists, the rule is a review item on `@afrikaburn-theme-camp-app/maintainers` via maintainer review (§5.1).
+that job exists, the rule is a review item on `@afrikaburn-open-source-contributors/maintainers` via maintainer review (§5.1).
 
 **Changeset hygiene.** A PR touching `packages/sdk` or `packages/sdk-react` without a changeset is
 a release that silently does not happen. Add to the existing `ci` job:
@@ -1301,7 +1301,7 @@ jobs:
     name: version packages
     runs-on: ubuntu-latest
     # Forks must never open a release PR on this repository.
-    if: github.repository == 'afrikaburn-theme-camp-app/ab-tc-app'
+    if: github.repository == 'afrikaburn-open-source-contributors/ab-tc-app'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1373,7 +1373,7 @@ jobs:
   publish:
     name: publish to npm
     runs-on: ubuntu-latest
-    if: github.repository == 'afrikaburn-theme-camp-app/ab-tc-app'
+    if: github.repository == 'afrikaburn-open-source-contributors/ab-tc-app'
     # A GitHub environment with required reviewers. The first few releases go
     # through a human; an irrevocable Apache grant on a version is not something
     # to discover after the fact. Remove the reviewer requirement once the
@@ -1450,7 +1450,7 @@ jobs:
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | package.json | `"publishConfig": { "access": "public", "provenance": true }` on both published packages                                                                              |
 | workflow     | `permissions: id-token: write`, only in `publish.yml`                                                                                                                 |
-| npm side     | register the trusted publisher on npmjs.com per package: repository `afrikaburn-theme-camp-app/ab-tc-app`, workflow filename `publish.yml`, environment `npm-publish` |
+| npm side     | register the trusted publisher on npmjs.com per package: repository `afrikaburn-open-source-contributors/ab-tc-app`, workflow filename `publish.yml`, environment `npm-publish` |
 | secret       | **none.** No `NPM_TOKEN` in repository secrets. A long-lived publish token in a public repository's secret store is the thing trusted publishing exists to delete.    |
 | effect       | the npm package page shows the commit, the workflow run and the build that produced the tarball, verifiable with `npm audit signatures`                               |
 
@@ -1523,7 +1523,7 @@ points at the same host. That host does not exist until v1.0, and a URL in a com
 `packages/scopes/src/docs.ts`. At v0.1 it is the GitHub blob URL —
 
 ```
-https://github.com/afrikaburn-theme-camp-app/ab-tc-app/blob/main/docs/sdk/scopes.md#org-update-suppliers
+https://github.com/afrikaburn-open-source-contributors/ab-tc-app/blob/main/docs/sdk/scopes.md#org-update-suppliers
 ```
 
 — and at v1.0 it flips to `https://developers.afrikaburn.org/scopes/`, with the developers app
@@ -1678,8 +1678,8 @@ table (better-auth's own tables are `user`/`session`/`account`/`verification`/`t
 `passkey`, `:358-573`), and `users` (`:283`) has columns `id`, `auth_user_id`, `email`,
 `username`, `sanitized_at`, `created_at` — **no `kind`**. The API-key storage model is the
 architecture shard's to specify; this script consumes it. It lands as a NEW append-only migration
-authored there, under `/packages/db/migrations/ @afrikaburn-theme-camp-app/maintainers` and `/packages/db/src/schema.ts
-@afrikaburn-theme-camp-app/maintainers` (`MAINTAINERS.md (flat ownership):21-22`), and it does not amend an existing migration
+authored there, under `/packages/db/migrations/ @afrikaburn-open-source-contributors/maintainers` and `/packages/db/src/schema.ts
+@afrikaburn-open-source-contributors/maintainers` (`MAINTAINERS.md (flat ownership):21-22`), and it does not amend an existing migration
 (`docs/build-spec.md:23` hard constraint 5: the schema is frozen and migrations are append-only,
 never hand-edited). `scripts/sdk-local.sh` cannot be written until that migration exists.
 

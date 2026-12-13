@@ -9,7 +9,7 @@
 
 const GITHUB_API = "https://api.github.com";
 /** The repository this product's issues live in, unless overridden. */
-const DEFAULT_REPO = "afrikaburn-theme-camp-app/ab-tc-app";
+const DEFAULT_REPO = "afrikaburn-open-source-contributors/ab-tc-app";
 
 export interface CreatedIssue {
   url: string;
