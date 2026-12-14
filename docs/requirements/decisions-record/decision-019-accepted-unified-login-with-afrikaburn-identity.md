@@ -48,14 +48,15 @@ Beyers Nel the same day. Reported in the repository on 2026-12-13.
 1. **People use the AfrikaBurn identity they already have.** The Contributors
    App connects to AfrikaBurn's login system, so participants do not have to
    create new credentials for it (`SEC-024`).
-2. **Contributors App members can use their Contributors App identity on the
-   container and gas apps.** A member who wants to use either app (a camp
-   lead, for example) can sign in to it with the account they already have
-   here. They do not need a separate account (`SEC-025`).
-3. **The container and gas apps keep their own ordinary sign-in** for people
-   who do not use the Contributors App, such as external suppliers. Signing
-   in with the Contributors App is an extra option there, not the only way
-   in.
+2. **The Contributors App offers its members' identity to the container
+   and gas apps.** It gives those apps a way to sign its members in, so a
+   member who wants to use either app (a camp lead, for example) can sign
+   in to it with the account they already have here, where that app offers
+   it (`SEC-025`).
+3. **The Contributors App does not ask to be those apps' only sign-in.** It
+   offers its sign-in as an extra option. Which other sign-in methods the
+   container and gas apps keep, for example for external suppliers, is
+   decided in their own repositories, not here.
 
 This record is the Contributors App's side of the agreement. The container
 and gas apps record their side, including their own sign-in methods, in
@@ -106,9 +107,10 @@ technical requirements.
   accounts for what is, to them, one community toolset.
 - **Our own accounts only (no AfrikaBurn identity).** Rejected: it forces
   participants to make new credentials they don't need.
-- **The Contributors App as the *only* way to sign in to the container and
-  gas apps.** Rejected: external suppliers and others outside the community
-  would be forced to join the Contributors App just to sign in.
+- **Asking to be the *only* way to sign in to the container and gas apps.**
+  Not chosen: external suppliers and others outside the community would be
+  forced to join the Contributors App just to sign in. Those apps make that
+  choice themselves.
 - **Each app connects to AfrikaBurn's login on its own.** Not chosen: the
   working group wants Contributors App members to bring the same account,
   with the same profile and camp, into the other apps.
@@ -118,8 +120,8 @@ technical requirements.
 - Positive:
   - Members get one account across our apps, and anyone with an AfrikaBurn
     account needs no new password.
-  - People outside the community can still use the container and gas apps
-    without joining the Contributors App.
+  - The Contributors App does not require anyone to join it in order to use
+    the container or gas apps.
 - Negative: the Contributors App takes on a new job: letting other apps sign
   its members in. If that is down, members cannot use their Contributors App
   powers in the container or gas app until it is back. Under condition 5,
@@ -137,9 +139,9 @@ technical requirements.
   - The container and gas apps' own records may not match this one. Their
     current drafts say members don't create a separate account there, and
     that the gas supplier (Gas24) signs in through the Contributors App's
-    Suppliers app. This record says those apps keep their own sign-in for
-    people outside the community. The difference is raised as a
-    `needs-decision` question in each of those repositories. Their product
+    Suppliers app. This record only says what the Contributors App offers,
+    and leaves those apps' own sign-in to them. The difference is raised as
+    a `needs-decision` question in each of those repositories. Their product
     owners decide it there; this record does not.
 
 ## Follow-up

@@ -312,15 +312,15 @@ Related: [requirements.md §19](requirements.md#19-permissions-and-security-), [
 
 ### What changed
 - Added `SEC-024`: sign in with an existing AfrikaBurn identity, so participants do not need new credentials.
-- Added `SEC-025`: Contributors App members can sign in to the container and gas apps with their Contributors App identity; those apps keep their own sign-in for everyone else (for example, external suppliers).
+- Added `SEC-025`: the Contributors App offers the container and gas apps a way to sign its members in with their Contributors App identity; those apps decide their own other sign-in methods (for example, for external suppliers).
 - Added a §19 note that both are not built yet, although the section is marked Implemented.
 
 ### Why it changed
-- Graeme Allan and Beyers Nel agreed on a unified login built on AfrikaBurn's existing login system, so participants need no new credentials. Contributors App members can carry that identity into the container and gas apps, while those apps keep their own sign-in for people outside the community. See Decision 019.
+- Graeme Allan and Beyers Nel agreed on a unified login built on AfrikaBurn's existing login system, so participants need no new credentials. The Contributors App offers that identity to the container and gas apps, and leaves their other sign-in methods to them. See Decision 019.
 
 ### Impact
 - Affected features: sign-in in all three Contributors App surfaces; a Contributors App sign-in option on the container and gas apps
-- Affected decisions: Decision 019 (accepted), Decision 002 (still proposed, waiting on AfrikaBurn IT)
+- Affected decisions: Decision 019 (accepted), Decision 002 (still proposed, waiting on AfrikaBurn IT), Decision 016 (still proposed; dated update for the sign-in part of the Container App integration)
 
 ### Validation / Gap Analysis
 - Expected outcome: Spec 08 can cite `SEC-024`; a later Spec cites `SEC-025`.

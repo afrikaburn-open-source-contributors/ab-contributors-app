@@ -655,7 +655,7 @@ Generated index of every requirement ID defined in the Requirements. See [Requir
 | SEC-022 | Payment security | — |
 | SEC-023 | Incident and breach procedures | — |
 | SEC-024 | Sign in with an existing AfrikaBurn identity, so participants do not need new credentials | 2026-12-13 |
-| SEC-025 | Contributors App members can sign in to the container and gas apps with their Contributors App identity; those apps keep their own sign-in for everyone else | 2026-12-13 |
+| SEC-025 | The Contributors App offers the container and gas apps a way to sign its members in with their Contributors App identity; those apps decide their own other sign-in methods | 2026-12-13 |
 
 ## 20. Suggested First Development Release ⚠ ⚠
 
