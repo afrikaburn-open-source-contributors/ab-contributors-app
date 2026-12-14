@@ -300,6 +300,11 @@ in **Summary** or **Notes for the Reviewer**.
   whenever `schema.ts` or a generated migration is in the diff. "None." on other
   types means you checked.
 
+  **New behaviour plus a migration** in one PR uses the **feature** template,
+  with the database template's **Generator path** section, its **Database**
+  rows, and its migration **Testing** rows (Migration locally, App queries)
+  added.
+
   **Never hand-write a migration.** Edit `packages/db/src/schema.ts`, run
   `pnpm --filter @quagga/db db:generate`, and commit both the SQL and the
   `meta/NNNN_snapshot.json` it writes. If generator output looks absurd, the

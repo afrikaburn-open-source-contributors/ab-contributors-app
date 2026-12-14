@@ -3,6 +3,8 @@ TITLE: Conventional Commits with a workspace scope — see CONTRIBUTING.md.
     type(scope): imperative subject, lowercase, no full stop, <=72 chars
 Scopes: web · org · suppliers · core · db · ui · auth · types · e2e · repo
 Template: database — any schema.ts change / generated migration.
+  Also ships new behaviour → use the feature template and add this template's
+  Generator path, Database rows and migration Testing rows to it.
 Prove: production-safe migration (live product — next deploy applies it).
 Requirements: Implements OR Exempt only — delete the unused line. No Modifies (use docs).
 Agent: fill the sections after Summary.
@@ -47,7 +49,7 @@ Agent: fill the sections after Summary.
 **Deploy:** next deploy | user-reachable before review
 
 <!-- Risk Matrix — slim for migrations: Privacy (new columns?), Data durability, Rollback.
-     Omit unused lines. Behaviour ships in the same PR → say so under Notes (or prefer feature template). -->
+     Omit unused lines. New behaviour ships in the same PR → wrong template: use feature (see header). -->
 ### Risk Matrix
 **Privacy:**
 **Data durability:**
