@@ -21,6 +21,7 @@ const roles = await import("../roles-store");
 const campmates = await import("../campmates-store");
 const medical = await import("../medical-access");
 const gate = await import("../announcement-gate");
+const requiredActions = await import("../required-actions");
 
 const THEME_CAMP = GroupKind.enum.theme_camp;
 const EDITION = "eeeeeeee-0000-4000-8000-000000000000";
@@ -131,6 +132,16 @@ describe("a former member is no member — per access path", () => {
     await gate.firstUnacknowledgedAnnouncement(REN);
     const [q] = dbMock.queries;
     expect(nullChecksOn(q!, schema.memberships.archivedAt)).toEqual([
+      "is null",
+    ]);
+  });
+
+  it("a camp questionnaire's hard gate (#69)", async () => {
+    dbMock.queue(/* active edition */ [{ id: EDITION }], /* actions */ []);
+    await requiredActions.listRequiredActions(REN);
+    // The edition read, then the actions read with its membership subquery.
+    const q = dbMock.queries.at(-1)!;
+    expect(nullChecksOn(q, schema.memberships.archivedAt)).toEqual([
       "is null",
     ]);
   });
