@@ -107,8 +107,11 @@ echo "==> apps (web:3000 org:3001 suppliers:3002) — serve mode: $E2E_SERVE"
 # ALWAYS fresh. A long-lived dev server keeps a stale module graph after a file
 # is deleted and then serves 500s while `turbo build` still passes, which once
 # produced 104 phantom E2E failures that looked like product bugs.
-# Only THIS checkout's servers: a bare `pkill -f "next dev"` also killed other
-# projects' dev servers on the same machine.
+# This pkill is scoped to THIS checkout's servers (a bare `pkill -f "next dev"`
+# also killed other projects' dev servers on the same machine). It is not the
+# last word, though: the port loop below then kills WHATEVER holds :3000-3002,
+# whichever checkout or project it belongs to, because the suite must own
+# those ports.
 REPO_NEXT="$(pwd)/apps/[a-z]*/node_modules/\.bin/\.\./next/dist/bin/next (dev|start)"
 pkill -f "$REPO_NEXT" >/dev/null 2>&1 || true
 sleep 2
