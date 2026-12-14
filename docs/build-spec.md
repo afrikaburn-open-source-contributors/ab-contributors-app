@@ -35,7 +35,7 @@ belong to one feature.
    usable; it is a bootstrap, not a sync, and never re-asserts rows over an organiser's
    edits. A migration MUST NOT be hand-edited, regenerated, or applied by a
    person against production.
-2. Package namespace **`@quagga/`**. Node ≥ 22, pnpm 10, Turborepo.
+2. Package namespace **`@quagga/`**. Node 24, pnpm 10, Turborepo.
 3. Stack: Next.js 16 App Router, React 19, Tailwind v4, shadcn/ui, Drizzle + Neon (HTTP driver in handlers, pooled for scripts), **self-hosted Better Auth 1.6.25** mounted per app from `@quagga/auth` at `/api/auth/[...all]` (managed Neon Auth was removed — migration 0013), Resend for email, Vercel Blob for uploads.
 4. Apps MUST boot without env/DB to a landing page (graceful "not configured" state); DB-backed routes MAY error clearly but MUST NOT crash the build.
 5. Schema below is **frozen** — feature agents MUST NOT add/alter tables. `packages/db/src/schema.ts` is the single source of truth; migrations are generated, append-only, never hand-edited.
