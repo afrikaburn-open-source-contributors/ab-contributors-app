@@ -1,8 +1,21 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { schema } from "@quagga/db";
+import { MembershipRole } from "@quagga/types";
 import { boundStrings, dbMock, nullChecksOn } from "@/test/db-mock";
 
 vi.mock("../db", async () => (await import("@/test/db-mock")).dbModuleMock());
+
+const stubs = vi.hoisted(() => ({
+  /** `${groupId}:${userId}` → that person's CURRENT permission membership. */
+  perms: new Map<string, unknown>(),
+}));
+
+// The invite CREATOR's standing is what a former member's restore is judged
+// on (#70). Stubbed per camp+user, as member-archive-store.test.ts does.
+vi.mock("../roles-store", () => ({
+  getMemberPermissions: async (groupId: string, userId: string) =>
+    stubs.perms.get(`${groupId}:${userId}`) ?? null,
+}));
 
 const {
   createInvite,
@@ -24,6 +37,15 @@ const LEAD_USER = "aaaaaaaa-0000-4000-8000-0000000000aa";
 const LEAD_TRANSFER = { kind: "lead_transfer", createdByUserId: LEAD_USER };
 /** The locked read of the camp's current lead row(s): still the minter. */
 const SITTING_LEAD = [{ id: "m-lead", userId: LEAD_USER }];
+
+// Structural roles from the real vocabulary (AGENTS.md "Verification").
+const LEAD = MembershipRole.enum.lead;
+const ADMIN = MembershipRole.enum.admin;
+const MEMBER = MembershipRole.enum.member;
+/** A co-lead of the camp — may restore a former member, not a co-lead. */
+const COLEAD_USER = "aaaaaaaa-0000-4000-8000-0000000000cc";
+/** A plain member of the camp, with no role granting manage_members. */
+const PLAIN_USER = "aaaaaaaa-0000-4000-8000-0000000000dd";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Clock is frozen here so a TTL can be asserted exactly, not as a bound. */
@@ -54,12 +76,15 @@ function queueRedemption(input: {
   viewerRole?: string | null;
   /** A FORMER member of the camp (CDB-036) — only asked when not a current one. */
   former?: boolean;
+  /** The structural role a former member held when archived (default member). */
+  formerRole?: string;
   group?: { name: string; slug: string } | null;
 }) {
   dbMock.queue(input.invite === null ? [] : [inviteRow(input.invite)]);
   if (input.invite === null) return;
   dbMock.queue(input.viewerRole ? [{ role: input.viewerRole }] : []);
-  if (!input.viewerRole) dbMock.queue(input.former ? [{ id: "m-former" }] : []);
+  if (!input.viewerRole)
+    dbMock.queue(input.former ? [{ role: input.formerRole ?? MEMBER }] : []);
   dbMock.queue(
     input.group === null
       ? []
@@ -69,6 +94,20 @@ function queueRedemption(input: {
 
 beforeEach(() => {
   dbMock.reset();
+  stubs.perms = new Map<string, unknown>([
+    // The default creator of `inviteRow()` and the other minters used below.
+    [`${GROUP}:someone`, { structuralRole: LEAD, rolePermissions: [{}] }],
+    [`${GROUP}:the-lead`, { structuralRole: LEAD, rolePermissions: [{}] }],
+    [`${GROUP}:${LEAD_USER}`, { structuralRole: LEAD, rolePermissions: [{}] }],
+    [
+      `${GROUP}:${COLEAD_USER}`,
+      { structuralRole: ADMIN, rolePermissions: [{}] },
+    ],
+    [
+      `${GROUP}:${PLAIN_USER}`,
+      { structuralRole: MEMBER, rolePermissions: [{}] },
+    ],
+  ]);
   vi.useFakeTimers();
   vi.setSystemTime(FROZEN_NOW);
 });
@@ -719,6 +758,129 @@ describe("redeemInvite — the authorisation boundary for the whole round trip",
     dbMock.queue([{ id: INVITE_ID }], [{ refCode: "MAH-M001" }], []);
     await redeemInvite(TOKEN, USER);
     expect(dbMock.writesTo(schema.memberRoleAssignments)).toHaveLength(0);
+  });
+
+  // --- A former member is restored only by someone who could restore them ---
+  //
+  // #70: redeeming is a restore for a former member, so it answers to
+  // @quagga/core `canRestoreMember` with the invite's CREATOR as the actor —
+  // the same rule as the roster's Restore button. Each refusal happens before
+  // the claim: no transaction, the link stays unused, the row stays archived.
+
+  function expectNothingWritten() {
+    expect(dbMock.transactions).toBe(0);
+    expect(dbMock.writesTo(schema.invites)).toHaveLength(0);
+    expect(dbMock.writesTo(schema.memberships)).toHaveLength(0);
+    expect(dbMock.writesTo(schema.auditEvents)).toHaveLength(0);
+  }
+
+  it("REFUSES a co-lead's invite restoring a former CO-LEAD — only the lead may", async () => {
+    queueRedemption({
+      invite: { createdByUserId: COLEAD_USER },
+      viewerRole: null,
+      former: true,
+      formerRole: ADMIN,
+    });
+    expect(await redeemInvite(TOKEN, USER)).toEqual({
+      ok: false,
+      error: expect.stringContaining(
+        "Only the camp lead can bring a former co-lead back",
+      ),
+    });
+    expectNothingWritten();
+  });
+
+  it("still lets a co-lead's invite restore a former plain member", async () => {
+    queueRedemption({
+      invite: { createdByUserId: COLEAD_USER },
+      viewerRole: null,
+      former: true,
+      formerRole: MEMBER,
+    });
+    dbMock.queue([{ id: INVITE_ID }], [{ refCode: "MAH-M001" }], [], [], []);
+    expect(await redeemInvite(TOKEN, USER)).toMatchObject({ ok: true });
+  });
+
+  it("lets the LEAD's invite restore a former co-lead — as a plain member", async () => {
+    queueRedemption({
+      invite: { createdByUserId: LEAD_USER },
+      viewerRole: null,
+      former: true,
+      formerRole: ADMIN,
+    });
+    dbMock.queue(
+      [{ id: INVITE_ID }],
+      [{ refCode: "MAH-M001" }],
+      /* the upsert restored the archived row */ [{ inserted: false }],
+      /* drop role assignments */ [],
+      /* the audit row */ [],
+    );
+    expect(await redeemInvite(TOKEN, USER)).toMatchObject({ ok: true });
+    const upsert = dbMock
+      .writesTo(schema.memberships)
+      .find((q) => q.kind === "insert")!;
+    expect(
+      (upsert.arg("onConflictDoUpdate") as { set: { role: string } }).set.role,
+    ).toBe(MEMBER);
+  });
+
+  it.each([
+    ["a plain member without manage_members", PLAIN_USER],
+    [
+      "someone no longer an active member (archived, or left)",
+      "aaaaaaaa-0000-4000-8000-0000000000ee",
+    ],
+  ])(
+    "REFUSES restoring a former member on an invite created by %s",
+    async (_label, creator) => {
+      queueRedemption({
+        invite: { createdByUserId: creator },
+        viewerRole: null,
+        former: true,
+      });
+      expect(await redeemInvite(TOKEN, USER)).toEqual({
+        ok: false,
+        error: expect.stringContaining("can't bring you back into this camp"),
+      });
+      expectNothingWritten();
+    },
+  );
+
+  it("REFUSES restoring a former member on an invite whose creator is unknown (account gone)", async () => {
+    queueRedemption({
+      invite: { createdByUserId: null },
+      viewerRole: null,
+      former: true,
+    });
+    expect(await redeemInvite(TOKEN, USER)).toMatchObject({ ok: false });
+    expectNothingWritten();
+  });
+
+  it("judges the creator's standing in THIS camp, not another one they lead", async () => {
+    // The creator leads some other camp, but holds nothing here any more.
+    stubs.perms.delete(`${GROUP}:the-lead`);
+    stubs.perms.set("22222222-2222-4222-8222-222222222222:the-lead", {
+      structuralRole: LEAD,
+      rolePermissions: [{}],
+    });
+    queueRedemption({
+      invite: { createdByUserId: "the-lead" },
+      viewerRole: null,
+      former: true,
+    });
+    expect(await redeemInvite(TOKEN, USER)).toMatchObject({ ok: false });
+    expectNothingWritten();
+  });
+
+  it("asks nothing of the creator when the redeemer was never in the camp", async () => {
+    // A brand-new joiner is not a restore: a plain member's invite still works.
+    queueRedemption({
+      invite: { createdByUserId: PLAIN_USER },
+      viewerRole: null,
+      former: false,
+    });
+    dbMock.queue([{ id: INVITE_ID }], [{ refCode: "MAH-M001" }], []);
+    expect(await redeemInvite(TOKEN, USER)).toMatchObject({ ok: true });
   });
 
   it("REFUSES a self_member redemption when the camp row has vanished", async () => {

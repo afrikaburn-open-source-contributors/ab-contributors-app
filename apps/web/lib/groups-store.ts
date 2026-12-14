@@ -1048,16 +1048,19 @@ export async function leaveCamp(
 }
 
 /**
- * Is `userId` a FORMER member of `groupId`? Read before an invite is redeemed
- * so the restore it performs (groups-store `ensureMembershipWithRefCode`)
- * gets its own audit row.
+ * The structural role `userId` held when archived from `groupId`, or null when
+ * they are not a FORMER member of it. Read before an invite is redeemed: the
+ * restore that invite would perform (groups-store
+ * `ensureMembershipWithRefCode`) must pass @quagga/core `canRestoreMember`
+ * with the invite's creator as the actor, and that rule depends on the role
+ * the person held (only the lead may restore a former co-lead).
  */
-export async function isFormerMember(
+export async function formerMembershipRole(
   userId: string,
   groupId: string,
-): Promise<boolean> {
+): Promise<MembershipRole | null> {
   const [row] = await db()
-    .select({ id: schema.memberships.id })
+    .select({ role: schema.memberships.role })
     .from(schema.memberships)
     .where(
       and(
@@ -1067,7 +1070,7 @@ export async function isFormerMember(
       ),
     )
     .limit(1);
-  return Boolean(row);
+  return row?.role ?? null;
 }
 
 /** Groups the user is a member of (for the nav / home). */
