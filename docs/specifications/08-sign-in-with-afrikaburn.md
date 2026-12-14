@@ -6,7 +6,7 @@
 | **Doc status**         | `in review`: a proposal open for objections. It MUST NOT move to `approved` until every item under [Before approval](#before-approval) is closed |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `SEC-024` (sign in with an existing AfrikaBurn identity). Touches `SEC-013` (POPIA), `SEC-014` (encryption), `SEC-015` (MFA), `SEC-016` (audit logs). Prepares for `SEC-025`, which a later Spec covers |
-| **Owner / Updated**    | Repo maintainers, 2026-12-13 (revised after a security review of the plan) |
+| **Owner / Updated**    | Repo maintainers, 2026-12-14 (revised after a security review of the plan, and again after PR review) |
 | **Depends on**         | [Decision 019](../requirements/decisions-record/decision-019-accepted-unified-login-with-afrikaburn-identity.md) (`accepted`); [Decision 002](../requirements/decisions-record/decision-002-proposed-architecture-integration-strategy-open-pending-org-feedback.md) (`proposed`, waiting on AfrikaBurn IT); a client issued by AfrikaBurn IT |
 
 ## Purpose
@@ -27,11 +27,10 @@ available, because some people (suppliers, for example) will not have an
 AfrikaBurn account. Nothing existing is removed, and no existing account is
 migrated.
 
-The same decision lets Contributors App members sign in to the container
-and gas apps with their Contributors App identity (`SEC-025`). Those apps
-keep their own sign-in for everyone else. That is a separate Spec. This one
-only has to leave the account it creates fit to be trusted by those apps
-later.
+The same decision has the Contributors App offer its members' identity to
+the container and gas apps (`SEC-025`). Those apps decide their own other
+sign-in methods. That is a separate Spec. This one only has to leave the
+account it creates fit to be trusted by those apps later.
 
 **Why add it rather than replace Better Auth:**
 
@@ -115,7 +114,11 @@ question 3.
   Sign-in methods**, with three conditions:
   - Connecting MUST require that they signed in to our app recently (a fresh
     session), so a stolen or borrowed session cannot quietly add a lasting
-    way in.
+    way in. "Recently" means within the last **24 hours**, Better Auth's
+    default `freshAge`. The app does not set `freshAge` today, so the same
+    window already applies to disconnecting (`/unlink-account`). A shorter
+    window for connecting alone would need its own check on the session's
+    age in the `/oauth2/link` hook.
   - AfrikaBurn MUST ask for the password, as for the button.
   - The AfrikaBurn email MUST match the account's email. The page MUST say
     so: if your emails differ, you cannot connect, and signing in with
@@ -129,10 +132,37 @@ question 3.
   connecting MUST NOT ship without disconnecting: a wrong or hijacked
   connection has to be removable by the owner.
 - **Pre-claimed accounts.** Someone could create an AfrikaBurn-linked
-  account with another person's email before that person ever joins us. If
-  the real owner later resets the password and so proves the email is
-  theirs, any AfrikaBurn connection made while the email was still
-  unconfirmed MUST be removed, and the owner MUST be told.
+  account with another person's email before that person ever joins us. The
+  real owner then receives our "confirm your email" message (we send it on
+  sign-up, and anyone can ask for it to be sent again) or resets the
+  password. Either way, they prove the email is theirs while the account is
+  still connected to someone else's AfrikaBurn login. Confirming the email
+  on its own would hand that person a confirmed account, and with it the
+  `GOD_EMAILS` grant or a supplier claim, at their next AfrikaBurn sign-in.
+  So, while the account's email is still **unconfirmed**:
+  - Proving the email (clicking our verification link, or completing a
+    password reset) **outside a signed-in session of that same account**
+    MUST count as the owner taking the account back. Before the email is
+    marked confirmed, every way in that the other person could have added
+    MUST be removed: every AfrikaBurn connection, every passkey, and
+    two-factor sign-in (they could turn it on to lock the owner out of
+    password sign-in). Every session on the account MUST end. The owner MUST be told by email,
+    and the removal MUST be recorded as a security event (`SEC-016`). If
+    any of this fails, the email MUST NOT be confirmed. This removal
+    overrides the last-method rule: the verification link signs the owner
+    in, and password reset stays open to them.
+  - Proving it from inside a signed-in session of that same account (the
+    usual case: someone signs up with AfrikaBurn and clicks the link in the
+    same browser) keeps the connection. Only the person signed in to that
+    account could have done that.
+  - Once the email is confirmed, a later password reset leaves AfrikaBurn
+    connected. The owner confirmed the email while it was connected, and
+    the reset already signs the account out everywhere.
+  - A person who signed up with AfrikaBurn and confirms on another device
+    (for example, the email opens on their phone) is treated as taking the
+    account back: AfrikaBurn is disconnected, and the link signs them in on
+    that device. They can connect AfrikaBurn again from **Account → Sign-in
+    methods**. See [Open design questions](#open-design-questions).
 
 ### Later sign-ins
 
@@ -205,6 +235,10 @@ Engineers MUST re-check them if the pin moves.
   parameter: question 10).
 - `pkce: true`. The library's default is off.
 - `prompt: "login"`, so AfrikaBurn asks for the password every time.
+- `authorizationUrlParams: { max_age: "0" }`. OIDC only requires the ID
+  token to carry `auth_time` when `max_age` is sent, so this is what makes
+  the `auth_time` check below possible. The library passes these
+  parameters on both the sign-in and the link routes.
 - Scopes `openid email profile` only.
 - No `redirectURI` override: setting one breaks linking. The callback path
   is `/api/auth/oauth2/callback/afrikaburn` on each app.
@@ -229,6 +263,10 @@ custom `getUserInfo` MUST check:
 - `iss` (exactly the configured issuer), `aud` (our client ID) and `exp`;
 - `auth_time`: it MUST be no older than a few minutes (proposed: 5).
 
+The check MUST fail closed. If the token response has no ID token, or the
+ID token has no `auth_time`, the sign-in or link MUST be refused, never
+let through.
+
 The `auth_time` check is what really enforces "password every time".
 `prompt=login` alone can be skipped through Better Auth's generic
 `/sign-in/social` route.
@@ -241,22 +279,50 @@ route.
 **Fresh session for linking.** A `hooks.before` on `/oauth2/link` MUST
 require a fresh session. Disconnecting already uses one (`/unlink-account`).
 
-**Second factor.** `databaseHooks.session.create.before` MUST return `false`
-when all of these hold:
+**Second factor.** `databaseHooks.session.create.before` MUST throw an
+`APIError` with its own code, `two_factor_account`, when all of these hold:
 
 - `ctx.path === "/oauth2/callback/:providerId"` (Better Auth reports the
   route template, not the actual URL),
 - `ctx.params.providerId === "afrikaburn"`,
 - the user has `twoFactorEnabled`.
 
-The callback then fails cleanly and redirects to our error page. Linking is
-refused for the same users in the `/oauth2/link` hook.
+Returning `false` is not enough. The callback would then redirect with
+`unable_to_create_session`, the same code a database failure produces, so
+the person could not be told why. The library creates the session outside
+its own error handling, so a thrown `APIError` reaches the callback, which
+forwards `e.body.code` to our error page. Linking is refused for the same
+users, with the same code, in the `/oauth2/link` hook.
 
 **Error page.** Every AfrikaBurn sign-in and link MUST pass an
 `errorCallbackURL` pointing to an app route. That route maps each error to
 the messages above: `account_not_linked`, `email_doesn't_match`,
-`account_already_linked_to_different_user`, `state_mismatch` and
-`name_is_missing`.
+`account_already_linked_to_different_user`, `state_mismatch`,
+`name_is_missing` and `two_factor_account`. Any other code, including
+`unable_to_create_session` and `unable_to_create_user`, MUST show a plain
+fallback message ("We couldn't sign you in with AfrikaBurn. Try again, or
+sign in another way.") rather than the raw code.
+
+**Taking the account back.** Two hooks deliver the
+[pre-claimed accounts](#first-sign-in-person-who-already-has-an-account)
+rule. Both run only while the user's `emailVerified` is `false`, and both
+treat the request as coming "from inside the account" only when it carries a
+valid session whose user is that same user. A request with no session, or
+with another user's session, counts as outside.
+
+- `emailVerification.beforeEmailVerification` (verification link). The
+  library calls it before it sets `emailVerified` and before
+  `autoSignInAfterVerification` signs the clicker in. From outside, it MUST
+  delete the user's `afrikaburn` rows in `account`, their passkeys and their
+  `twoFactor` row (setting `twoFactorEnabled` to `false`), delete all of the
+  user's sessions, record the security event and send the notice. If any
+  step fails it MUST throw, so the email stays unconfirmed. The auto sign-in
+  that follows then gives the owner the only session on the account.
+- `emailAndPassword.onPasswordReset` (password reset). From outside, it MUST
+  remove the same things, record the event and send the notice.
+  `revokeSessionsOnPasswordReset: true` already ends every session
+  straight after it. A reset does not set `emailVerified` in 1.6.25, so the
+  email stays unconfirmed until our verification link is used.
 
 **Security events.** The connection is created inside Better Auth's callback,
 so no app server action runs. Record it from
@@ -333,21 +399,43 @@ comes as an amendment to this Spec once IT has answered.
     message;
   - an unconfirmed account that connects AfrikaBurn does not become
     confirmed on a later AfrikaBurn sign-in;
+  - **taking the account back by the verification link:** person A signs up
+    with AfrikaBurn using person B's email (an email on the `GOD_EMAILS`
+    list), then adds a passkey and turns on two-factor sign-in. B clicks
+    the verification link in a browser with no session. The AfrikaBurn
+    connection, the passkey and two-factor are removed, A's sessions end,
+    B is signed in
+    and emailed, and the event shows in the security activity. A's next
+    AfrikaBurn sign-in does not reach B's account, and A gets no `god`
+    grant;
+  - **taking the account back by password reset:** the same set-up, with B
+    resetting the password instead. The same things are removed, every
+    session ends and B is emailed;
+  - **confirming from inside the account:** a person signs up with
+    AfrikaBurn and clicks the verification link in the same browser. The
+    email is confirmed and AfrikaBurn stays connected;
+  - if removing the connection fails during verification, the email stays
+    unconfirmed;
   - a signed-in person with a fresh session connects AfrikaBurn, then signs
     in with it; with a stale session, connecting is refused;
   - disconnecting signs the account out elsewhere;
   - an account with TOTP turned on cannot sign in with AfrikaBurn or connect
-    it;
+    it, and sees the two-factor message (not the fallback);
+  - an unknown error code shows the fallback message;
   - `/sign-in/social` and `/link-social` with `afrikaburn` are refused;
-  - an ID token with the wrong issuer, wrong audience, a bad signature or an
-    old `auth_time` is refused;
+  - an ID token with the wrong issuer, wrong audience, a bad signature, an
+    old `auth_time` or no `auth_time` is refused, and so is a token response
+    with no ID token;
+  - the authorization request carries `max_age=0`, on sign-in and on link;
   - no AfrikaBurn token is stored in `account`;
   - after a deletion completes, an AfrikaBurn sign-in creates a new, empty
     account with a different id and no old memberships or roles;
   - the button is hidden when the provider, or an email provider, is not
     configured.
 - Unit tests cover the configuration guard, the profile mapping, the hook
-  conditions, the error mapping and the method label.
+  conditions (including "inside" versus "outside" the account for both
+  take-back hooks), the error mapping with its fallback, the ID-token
+  checks and the method label.
 - Gate: `pnpm turbo run lint typecheck test build`, plus `pnpm e2e:local`.
   This change touches auth, so both are required.
 
@@ -377,6 +465,11 @@ This Spec cannot move to `approved` until all of these are done:
    decision record (who decided, and how it reached us).
 4. **The open design questions are settled** in review, and this Spec is
    amended to match.
+5. **An `ENG-` decision is recorded** in
+   [`docs/engineering-decisions/`](../engineering-decisions/README.md):
+   Better Auth stays the session layer, with AfrikaBurn as a sign-in
+   provider. The [research notes](../technical-spec/22-afrikaburn-tmi-identity-research.md)
+   leave that choice to an engineering decision.
 
 ## Questions for AfrikaBurn IT
 
@@ -406,7 +499,8 @@ This Spec cannot move to `approved` until all of these are done:
    directly. Are you happy with that, or do you need each of them to have its
    own client with you?
 10. Do you include `iss` in the authorization response (RFC 9207), and
-    `auth_time` in the ID token? Do you honour `prompt=login`?
+    `auth_time` in the ID token when we send `max_age=0`? Do you honour
+    `prompt=login` and `max_age`?
 
 ## Open design questions
 
@@ -427,5 +521,14 @@ call where a user would notice it.
   migration.
 - **Button wording:** is "Continue with AfrikaBurn" the right label? Placing
   it first needs a design-canvas update (frame `u87N7`).
-- **Engineering record:** this adds a sign-in provider and several auth
-  hooks. Should it also get an `ENG-` decision, or is this Spec enough?
+- **Confirming on another device:** under the
+  [pre-claimed accounts](#first-sign-in-person-who-already-has-an-account)
+  rule, someone who signs up with AfrikaBurn and opens our confirmation
+  email on another device loses the AfrikaBurn connection and has to
+  connect it again. Is that acceptable? The alternative is a page that
+  offers two choices: sign in with AfrikaBurn on this device first (which
+  makes it a confirmation from inside the account), or confirm and
+  disconnect AfrikaBurn. A simple "Did you create this account?" question
+  MUST NOT be used: the real owner could answer yes without understanding
+  it. Either way, the email MUST NOT be confirmed while the connection
+  could belong to someone else.
