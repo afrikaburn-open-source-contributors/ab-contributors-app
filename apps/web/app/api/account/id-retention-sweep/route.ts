@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 
 import { sweepExpiredIdDocuments } from "@/lib/id-retention-sweep";
 import { isDatabaseConfigured } from "@/lib/config";
+import { refuseSweepRequest } from "@/lib/sweep-auth";
 
 // The ID-retention purge (docs/technical-spec/02-accounts-and-account-security.md §"ID document — lawful
 // purpose + retention"). Finds every bio whose edition ended more than
-// ID_RETENTION_GRACE_DAYS ago and nulls its SA ID / passport ciphertext.
+// ID_RETENTION_GRACE_DAYS ago and nulls its SA ID / passport ciphertext. The
+// active edition is never purged, whatever its `end_date` says.
 //
 // WHY THIS EXISTS. `packages/core/src/id-retention.ts` owns the rule, and ID
 // fields are in the carry-forward set — so an identity document propagates into
@@ -14,49 +15,24 @@ import { isDatabaseConfigured } from "@/lib/config";
 // storage-limitation control that is written, tested and never invoked is not a
 // control.
 //
-// SHAPE COPIED FROM `../deletion-sweep`, deliberately. That route is the house
-// pattern for a destructive scheduled job: a route rather than a build step so
-// it is triggered on purpose and never as a side effect of deploying; bearer
-// auth compared in constant time; DISABLED when the secret is unset, because an
-// unauthenticated endpoint that erases identity documents should not exist even
-// briefly; GET for Vercel Cron (which can only issue GET, and injects
-// CRON_SECRET), POST for an operator; an unauthenticated GET reports status and
-// erases nothing; and a partial failure answers 500 so the scheduler's alerting
-// sees it rather than a green cron entry hiding a fortnight of failures.
+// SHAPE SHARED WITH `../deletion-sweep`: a route rather than a build step so it
+// is triggered on purpose and never as a side effect of deploying, and the one
+// auth rule in `@/lib/sweep-auth` — `ACCOUNT_SWEEP_SECRET` required, 503 when it
+// is unset (an unauthenticated endpoint that erases identity documents should
+// not exist even briefly), 401 for any other caller, GET and POST alike. A
+// partial failure answers 500 so the scheduler's alerting sees it.
 //
-// IT SHARES `ACCOUNT_SWEEP_SECRET` with the deletion sweeper rather than adding
-// a third secret: same blast radius, same operator, same runbook. One fewer
-// value to configure is one fewer way to leave a privacy job switched off.
+// NOT SCHEDULED YET. Nothing calls this route on a timer; #78 tracks a daily
+// GitHub Actions job that will POST to it with `ACCOUNT_SWEEP_SECRET`.
 
 export const dynamic = "force-dynamic";
 
 const JOB = "bio.id_retention_purge";
 
-/** The presented `Authorization: Bearer …` token, or "". */
-function presentedToken(request: NextRequest): string {
-  const header = request.headers.get("authorization") ?? "";
-  return header.startsWith("Bearer ") ? header.slice(7) : "";
-}
+const DISABLED_MESSAGE =
+  "ACCOUNT_SWEEP_SECRET is not set. The ID-retention purge refuses to run unauthenticated — nothing was erased.";
 
-/** Timing-safe equality of the presented token against a configured secret. */
-function tokenMatches(presented: string, secret: string | undefined): boolean {
-  if (!secret) return false;
-  const a = Buffer.from(presented);
-  const b = Buffer.from(secret);
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
-/** Authorised to run the purge (manual POST or Vercel cron GET). */
-function authorisedToSweep(request: NextRequest): boolean {
-  const presented = presentedToken(request);
-  return (
-    tokenMatches(presented, process.env.ACCOUNT_SWEEP_SECRET) ||
-    tokenMatches(presented, process.env.CRON_SECRET)
-  );
-}
-
-/** Run the purge and shape the response (shared by POST and cron GET). */
+/** Run the purge and shape the response (shared by POST and GET). */
 async function runPurge(): Promise<NextResponse> {
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
@@ -89,50 +65,13 @@ async function runPurge(): Promise<NextResponse> {
   );
 }
 
-const DISABLED_RESPONSE = {
-  ok: false,
-  job: JOB,
-  status: "disabled",
-  message:
-    "ACCOUNT_SWEEP_SECRET is not set. The ID-retention purge refuses to run unauthenticated — nothing was erased.",
-} as const;
-
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  if (!process.env.ACCOUNT_SWEEP_SECRET) {
-    return NextResponse.json(DISABLED_RESPONSE, { status: 503 });
-  }
-  if (!authorisedToSweep(request)) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorised" },
-      { status: 401 },
-    );
-  }
+  const refused = refuseSweepRequest(request, JOB, DISABLED_MESSAGE);
+  if (refused) return refused;
   return runPurge();
 }
 
-/**
- * GET is the Vercel Cron entry point. A GET carrying a valid cron bearer runs
- * the purge exactly like POST; any other GET reports status only and erases
- * nothing. The status probe deliberately touches NO database: an endpoint that
- * anyone can call should not issue queries, and the backlog is already reported
- * as `identified` on an authorised run.
- */
+/** GET follows the same rule as POST: no status page that reads as healthy. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (!process.env.ACCOUNT_SWEEP_SECRET) {
-    return NextResponse.json({
-      ok: true,
-      job: JOB,
-      enabled: false,
-      method: "POST with `Authorization: Bearer $ACCOUNT_SWEEP_SECRET`",
-    });
-  }
-  if (authorisedToSweep(request)) {
-    return runPurge();
-  }
-  return NextResponse.json({
-    ok: true,
-    job: JOB,
-    enabled: true,
-    method: "POST with `Authorization: Bearer $ACCOUNT_SWEEP_SECRET`",
-  });
+  return POST(request);
 }
