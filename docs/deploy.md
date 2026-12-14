@@ -224,15 +224,19 @@ curl -sS -H "Authorization: Bearer $NEON_API_KEY" \
 - `GOD_EMAILS=<first-maintainer@example.org>,<second-maintainer@example.org>` — first sign-in with a listed (verified) email self-elevates to god (System manager). **List at least two working-group addresses in production** — a single god account is a lockout risk (the System panel itself warns about this).
 - **Optional, web only — `ACCOUNT_SWEEP_SECRET`**: bearer token for
   `/api/account/deletion-sweep`, which sanitizes accounts whose 14-day deletion
-  grace period has elapsed (docs/technical-spec/02-accounts-and-account-security.md §Deletion). **Leave it
-  unset until you want the sweeper live** — without it the route refuses to run and
-  nothing is ever erased. A **Vercel Cron** entry (`apps/web/vercel.json`) hits the
-  route daily at 03:00 UTC. Vercel Cron can only GET and authenticates by injecting
-  `Authorization: Bearer $CRON_SECRET`, so **also set `CRON_SECRET`** (web only) for
-  the cron to run — the same value as `ACCOUNT_SWEEP_SECRET` is fine. The route
-  accepts either secret and still refuses any unauthenticated caller. Crons run on
-  production deployments only. `NEXT_PUBLIC_APP_URL` (also optional) is the origin
-  used to build email-change confirm/revoke links.
+  grace period has elapsed (docs/technical-spec/02-accounts-and-account-security.md §Deletion). The same
+  secret is the only bearer accepted by `/api/account/id-retention-sweep` (ID-number
+  purge) and `/api/messages/expiry-sweep` (disappearing messages). **Leave it
+  unset until you want the sweeps live** — without it all three answer 503 and
+  nothing is ever erased; with it, any caller without the bearer gets 401, GET and
+  POST alike. `CRON_SECRET` is not accepted by these routes.
+
+  **Nothing schedules the sweeps yet.** `apps/web/vercel.json` registers no cron.
+  A daily GitHub Actions job is tracked in #78. Until then, run a sweep by hand:
+  `curl -fsS -X POST -H "Authorization: Bearer $ACCOUNT_SWEEP_SECRET"
+  https://<web-origin>/api/account/deletion-sweep` (and the same for the other two
+  paths). `NEXT_PUBLIC_APP_URL` (also optional) is the origin used to build
+  email-change confirm/revoke links.
 - **Optional, web only — `REGISTRATION_REMINDER_SECRET`**: bearer token for
   `/api/registrations/deadline-reminders`, the job that tells camps with an
   unsubmitted registration that the deadline is 21, 7 or 1 days away (roadmap R1).

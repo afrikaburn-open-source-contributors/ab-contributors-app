@@ -36,15 +36,22 @@ contract for the hardening cluster (Decision 017).
 ### 2. ID-retention sweep (`SEC-020`)
 
 - The pure rule in `@quagga/core` `id-retention` (`identifyPurgeableIdBios` /
-  `buildIdPurgePatch`, grace `ID_RETENTION_GRACE_DAYS`) MUST have a scheduled
-  caller that applies it.
+  `buildIdPurgePatch`, grace `ID_RETENTION_GRACE_DAYS`) MUST have a caller
+  that applies it: the route below. A daily scheduler for it is NOT part of
+  this Spec (see "Not scheduled yet").
 - The ACTIVE edition (`editions.is_active`) MUST NEVER be purged, whatever its
   `end_date` says. A mistyped end date on the live edition must not make
   current ID data purgeable (`isIdRetentionExpired` returns false for it).
 - Route `GET|POST /api/account/id-retention-sweep` MUST:
-  - Require bearer auth (`ACCOUNT_SWEEP_SECRET` or `CRON_SECRET`), compared
-    timing-safe; disabled when secret unset
-  - Leave unauthenticated GET as status-only (erase nothing)
+  - Require bearer auth with `ACCOUNT_SWEEP_SECRET` only, compared
+    timing-safe, for GET and POST alike. `CRON_SECRET` MUST NOT be accepted.
+  - Answer 503 `disabled` and erase nothing when `ACCOUNT_SWEEP_SECRET` is
+    unset, and 401 and erase nothing for a missing or wrong bearer. No GET
+    MUST answer 2xx unless the purge ran, so a monitor never reads an idle
+    route as healthy.
+  - Share this rule (`apps/web/lib/sweep-auth.ts`) with the deletion sweep and
+    the messages expiry sweep, so all three erasure routes need the same one
+    secret.
   - Run `sweepExpiredIdDocuments` (bounded batch, idempotent)
   - NEVER load ID ciphertext into memory to decide presence — presence is
     `IS NOT NULL` only
@@ -53,7 +60,20 @@ contract for the hardening cluster (Decision 017).
   - Return non-success when any purge in the batch failed
   - Count as purged (in the result and the audit marker) only the rows the
     UPDATE actually changed, so overlapping runs never both claim one erasure
-- Vercel cron MUST schedule this path (daily) in `apps/web/vercel.json`.
+
+#### Not scheduled yet
+
+Nothing calls this route, the deletion sweep or the messages expiry sweep on
+a timer. `apps/web/vercel.json` registers no cron, so Vercel Cron does not run
+them. Until a scheduler exists, old ID numbers are erased only when an
+operator POSTs to the route with `ACCOUNT_SWEEP_SECRET`. A daily GitHub
+Actions schedule is tracked in
+[#78](https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/issues/78);
+production has not set `ACCOUNT_SWEEP_SECRET` yet
+([#63](https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/issues/63)).
+Anyone with access to the project's Vercel team can check both: the web
+project's Cron Jobs settings list no jobs, and its environment variables show
+whether the secret is set.
 
 ### 3. Placement panel resync (regression guard)
 
@@ -73,7 +93,7 @@ contract for the hardening cluster (Decision 017).
 | App | Audience | Notable routes / files |
 | --- | -------- | ---------------------- |
 | `web` | Camp leads | Camp invites revoke UI (`camp-invites.tsx`) |
-| `web` | Cron / operator | `/api/account/id-retention-sweep` |
+| `web` | Operator (scheduler: #78) | `/api/account/id-retention-sweep` |
 | `org` | Staff | Placement panel resync after assign |
 
 ## Database
@@ -92,8 +112,12 @@ ciphertext per `buildIdPurgePatch`.
 
 - Gate: `pnpm -w exec turbo run lint typecheck test build` for touched workspaces
 - Unit: `apps/web/lib/__tests__/id-retention-sweep.test.ts`;
+  `apps/web/lib/__tests__/sweep-routes.test.ts` (the auth rule, for all three
+  sweep routes);
   `apps/org/lib/__tests__/placement-panel-resync.test.ts`
-- E2E (when run): invite revoke still works under hydration; god access-expiry
+- E2E: `e2e/specs/camp-lead/invites.spec.ts` "a revoked invite is dead on
+  arrival" fails on any hydration error or page error on the camp page, and
+  invite revoke still works; god access-expiry
   / camp-lead roles·officers specs adjusted in this PR stay green
 - Spec status → `approved` when a reviewer accepts it as a Spec, `implemented` once the feature work merges; the SEC-020 tech-spec notes are already updated in this PR
 
@@ -109,16 +133,16 @@ These are review notes; they do **not** change Behaviour above.
 - **Resolved (as-built docs):** [`docs/technical-spec/02-accounts-and-account-security.md`](../technical-spec/02-accounts-and-account-security.md)
   and [`23-security-threat-model.md`](../technical-spec/23-security-threat-model.md)
   (B7) described the ID purge as a pure rule with no caller; both are updated
-  in this PR to say it is wired and scheduled (unverified in production until
-  the first run).
-- **Resolved (cron tip):** an earlier version of this PR's
-  `apps/web/vercel.json` dropped the `/api/messages/expiry-sweep` entry that
-  Spec 02 relies on (the whole file was copied from before that entry
-  existed). It is restored; both sweeps run daily on Vercel Cron, which the
-  project's Hobby plan supports (daily schedules only). `CRON_SECRET` must be
-  set on the web app for the cron to authenticate.
+  in this PR to say the route exists and is not scheduled yet (#78).
+- **Resolved (cron entries):** earlier versions of this PR registered the
+  sweeps as Vercel Cron jobs in `apps/web/vercel.json` and said they ran
+  daily. No scheduled run was ever shown, so the claim could not be checked.
+  This PR removes the cron entries and says plainly that the sweeps are not
+  scheduled; #78 tracks a scheduler that anyone can see run.
 - **Gap (Requirements):** Invite revoke has no `PREFIX-NNN` ID; Behaviour is
   engineering hardening of the invite path (`CDB-027`), not a new
   Requirements statement.
-- **Note:** Sharing `ACCOUNT_SWEEP_SECRET` with the account-deletion sweeper
-  is intentional (same operator blast radius) — not a Gap.
+- **Note:** All three erasure sweeps share `ACCOUNT_SWEEP_SECRET` on purpose
+  (same operator, same runbook, one secret to set) — not a Gap. The
+  non-destructive dispatch and reminder routes keep their own secrets and
+  still accept `CRON_SECRET`; they are outside this Spec.
