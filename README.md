@@ -69,7 +69,7 @@ standing.
 
 ## Quick start
 
-Needs **Node ≥ 22**, **pnpm 10**, and **Docker** for the local database.
+Needs **Node 24**, **pnpm 10**, and **Docker** for the local database.
 
 ```bash
 pnpm install

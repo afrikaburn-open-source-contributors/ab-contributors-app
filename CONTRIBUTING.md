@@ -20,13 +20,13 @@ one rule with no exceptions.
 
 ## Getting set up
 
-You need **Node 22+**, **pnpm** (matching `packageManager` in the root
+You need **Node 24**, **pnpm** (matching `packageManager` in the root
 `package.json`), **Docker** (only for the end-to-end tests — skip it if you are
 doing front-end work), and **Aikido Safe Chain** wrapping `pnpm` so installs are
 checked for malware and packages newer than 48 hours (threat model C6).
 
 ```bash
-# 1. Node 22+ and pnpm on PATH (corepack or https://pnpm.io/installation)
+# 1. Node 24 and pnpm on PATH (corepack or https://pnpm.io/installation)
 # 2. Wrap pnpm with Safe Chain (once per machine; pin + checksum verified)
 ./scripts/install-safe-chain.sh
 # restart your terminal so the pnpm alias loads
