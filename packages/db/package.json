@@ -32,7 +32,7 @@
   "devDependencies": {
     "@quagga/eslint-config": "workspace:*",
     "@quagga/typescript-config": "workspace:*",
-    "@types/node": "^25.9.1",
+    "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "^4.1.10",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.16.0",
