@@ -1662,13 +1662,15 @@ describe("shift teams — lead only, one name per camp", () => {
     expect(dbMock.writesTo(schema.shiftTeams)).toHaveLength(0);
   });
 
-  it("addShiftTeam locks the camp row FOR UPDATE before counting, so two leads cannot both pass the cap", async () => {
+  it("addShiftTeam locks the camp row FOR NO KEY UPDATE before counting, so two leads cannot both pass the cap", async () => {
     dbMock.queue([actorRow(ALICE)], [{ id: CAMP }], [{ n: 29 }], [{ id: "t-new" }]);
     await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" });
     // queries[0] is the actor lock; [1] must be the camp row, locked, and it
-    // must come BEFORE the count that the cap check reads.
+    // must come BEFORE the count that the cap check reads. NO KEY conflicts
+    // with itself (so the cap check is serialised) without blocking
+    // foreign-key inserts elsewhere that reference the camp (#83).
     const lock = dbMock.queries[1]!;
-    expect(lock.arg("for")).toBe("update");
+    expect(lock.arg("for")).toBe("no key update");
     expect(boundStrings(lock)).toEqual(expect.arrayContaining([CAMP]));
     expect(dbMock.queries[2]!.called("for")).toBe(false);
   });
