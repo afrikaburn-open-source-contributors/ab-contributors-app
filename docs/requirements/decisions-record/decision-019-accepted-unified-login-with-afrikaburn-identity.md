@@ -42,8 +42,15 @@ and no reason to join the Contributors App.
 
 ## Decision
 
-Agreed between Graeme Allan (product owner) and Beyers Nel, and refined by
-Beyers Nel the same day. Reported in the repository on 2026-12-13.
+Basis: Graeme Allan (product owner), in his answers of 2026-12-14 to the
+working group's questions form on the container and gas apps. Asked whether
+he had any concerns about camp leads signing in to those apps with their
+Contributors App account, he answered "None", and added that all the apps
+should be reached with one login. That supports point 2. He marked the
+answer as still to be confirmed with AfrikaBurn and the rest of the team.
+His answer does not cover point 1, signing in with the AfrikaBurn identity,
+which still needs AfrikaBurn IT's agreement (see Risks below). Beyers Nel
+wrote this record on 2026-12-13 and added this basis on 2026-12-15.
 
 1. **People use the AfrikaBurn identity they already have.** The Contributors
    App connects to AfrikaBurn's login system, so participants do not have to
