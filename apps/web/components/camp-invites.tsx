@@ -30,11 +30,9 @@ const noSubscribe = () => () => {};
  * it. A click in that window was lost: revoking an invite did nothing.
  */
 function useOrigin(): string {
-  return React.useSyncExternalStore(
-    noSubscribe,
-    () => window.location.origin,
-    () => "",
-  );
+  // PROBE ONLY (do not merge): the pre-fix behaviour, reading window in render.
+  void noSubscribe;
+  return typeof window === "undefined" ? "" : window.location.origin;
 }
 
 export function CampInvites({
