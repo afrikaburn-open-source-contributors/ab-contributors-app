@@ -285,8 +285,9 @@ export async function ProjectPassesPage({
                 role="progressbar"
                 aria-label="Passes allocated"
                 aria-valuemin={0}
-                aria-valuemax={granted}
-                aria-valuenow={allocated}
+                aria-valuemax={Math.max(granted, 1)}
+                aria-valuenow={granted > 0 ? Math.min(allocated, granted) : 0}
+                aria-valuetext={wapAllocatedLabel(allocated, granted)}
               >
                 <div
                   className="h-full rounded-full bg-primary"

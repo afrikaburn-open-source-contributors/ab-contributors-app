@@ -29,6 +29,8 @@ export function GrantRequest({
   const valid = Number.isInteger(n) && n >= 1 && n <= requested;
   const inputId = `grant-${requestId}`;
   const hintId = `${inputId}-hint`;
+  const refusalId = `${inputId}-refusal`;
+  const describedBy = refusal ? refusalId : undefined;
 
   function grant() {
     if (!valid) return;
@@ -79,16 +81,28 @@ export function GrantRequest({
         Asked for {requested}. You can grant fewer, never more.
       </p>
       <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Button onClick={grant} disabled={disabled || !valid}>
+        <Button
+          onClick={grant}
+          disabled={disabled || !valid}
+          aria-describedby={describedBy}
+        >
           <CircleCheck aria-hidden />
           {valid ? `Grant ${n}` : "Grant"}
         </Button>
-        <Button variant="outline" onClick={decline} disabled={disabled}>
+        <Button
+          variant="outline"
+          onClick={decline}
+          disabled={disabled}
+          aria-describedby={describedBy}
+        >
           Decline
         </Button>
       </div>
       {refusal && (
-        <p className="flex items-start gap-2 text-xs text-muted-foreground">
+        <p
+          id={refusalId}
+          className="flex items-start gap-2 text-xs text-muted-foreground"
+        >
           <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>{refusal}</span>
         </p>

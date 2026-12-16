@@ -424,6 +424,14 @@ export async function loadMemberParticipation(input: {
   const { group, access } = loaded;
   const edition = input.edition;
   const handle = db();
+  // One "today" for the SQL filter and for core, so the two cannot disagree
+  // around midnight.
+  const today = campStatsToday(input.now ?? new Date());
+  const isSelf = input.viewerUserId === input.subjectUserId;
+  // The viewer's side is decided before any row about the subject is read:
+  // anyone but the member themself must be a roster viewer of this camp.
+  // `canViewMemberParticipation` below re-checks with the subject's row.
+  if (!isSelf && !canViewCampStats(access)) return null;
 
   const [subject] = await handle
     .select({
@@ -454,7 +462,6 @@ export async function loadMemberParticipation(input: {
   ) {
     return null;
   }
-  const isSelf = input.viewerUserId === input.subjectUserId;
 
   const [
     roles,
@@ -522,7 +529,7 @@ export async function loadMemberParticipation(input: {
         and(
           eq(schema.shiftAssignments.membershipId, subject.membershipId),
           eq(schema.shifts.groupId, group.id),
-          lt(schema.shifts.shiftDate, campStatsToday(input.now ?? new Date())),
+          lt(schema.shifts.shiftDate, today),
         ),
       ),
     // The camp's pass lists this membership is on, every edition.
@@ -644,7 +651,7 @@ export async function loadMemberParticipation(input: {
         }
       : null,
     shifts: shiftSpots,
-    today: campStatsToday(input.now ?? new Date()),
+    today,
     onboardingSent: onboarding != null,
     onboarding: onboardingRow
       ? {
