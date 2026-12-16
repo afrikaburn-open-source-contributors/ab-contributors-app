@@ -49,7 +49,11 @@ import {
   type LayoutWarning,
 } from "@quagga/core";
 import { footprintRing, inflate, SNAP_LENGTH_M, type Vec } from "@quagga/geo";
-import type { LayoutDocument, LayoutObject } from "@quagga/types";
+import {
+  LAYOUT_MAX_OBJECTS,
+  type LayoutDocument,
+  type LayoutObject,
+} from "@quagga/types";
 import {
   addObject,
   canAddObject,
@@ -283,7 +287,7 @@ export function CampLayoutEditor({
   const addEntry = useCallback(
     (entry: LayoutCatalogEntry, at?: Vec) => {
       if (!canAddObject(doc)) {
-        setNotice("A layout holds at most 400 objects.");
+        setNotice(`A layout holds at most ${LAYOUT_MAX_OBJECTS} objects.`);
         return;
       }
       const dims = boundaryDimensions(current.boundary);
@@ -320,7 +324,7 @@ export function CampLayoutEditor({
       commit(() => r.doc);
       setSelectedId(r.id);
     } else {
-      setNotice("A layout holds at most 400 objects.");
+      setNotice(`A layout holds at most ${LAYOUT_MAX_OBJECTS} objects.`);
     }
   };
 
