@@ -271,8 +271,8 @@ Requirements. These are review notes; they do **not** change Behaviour above.
   removes the count from those forms and the camp wizard and moves the ask to
   the Passes page. Requirements lists WAP needs under the registration
   submission (`REG-018`) and previous-year records (`PREVYR-022`). Spec 01
-  section 3 and `docs/technical-spec/19-creative-projects.md` need an
-  amendment line, or the reviewer keeps the form field (the source marks its
+  section 3 and `docs/technical-spec/19-creative-projects.md` are amended in
+  this PR; the reviewer may instead keep the form field (the source marks its
   removal as a default its owner may reverse).
 - **Open (`WAP-006`):** Requirements says "Prevent duplicate allocations". The
   code prevents a duplicate within one list but only shows a person who is on
