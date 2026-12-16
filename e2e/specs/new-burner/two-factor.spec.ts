@@ -129,10 +129,10 @@ test.describe("new burner — two-factor enrolment", () => {
     // Filtered to alerts with TEXT: the card renders `role="alert"` paragraphs
     // unconditionally and leaves them empty when there is nothing to say, so a
     // bare `getByRole("alert")` count is always non-zero and proves nothing.
+    // appAlerts() also leaves out Next's route announcer, which holds the page
+    // title after a soft navigation (e2e/lib/dom.ts).
     expect(
-      (await webPage.getByRole("alert").allInnerTexts()).filter((t) =>
-        t.trim(),
-      ),
+      (await appAlerts(webPage).allInnerTexts()).filter((t) => t.trim()),
       "the disable step reported an error",
     ).toEqual([]);
 
