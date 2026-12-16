@@ -112,7 +112,8 @@ function Legend({
   );
 }
 
-/** A stacked fill bar. Decorative — the legend beside it carries the numbers. */
+/** A stacked fill bar. Decorative — the legend beside it carries the numbers.
+ * Each part's `className` is its key, so no two parts may share one. */
 function StackedBar({
   parts,
   total,
@@ -128,9 +129,9 @@ function StackedBar({
       {total > 0 &&
         parts
           .filter((p) => p.value > 0)
-          .map((p, i) => (
+          .map((p) => (
             <span
-              key={i}
+              key={p.className}
               className={cn("h-full", p.className)}
               style={{ width: `${(p.value / total) * 100}%` }}
             />
