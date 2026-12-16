@@ -324,6 +324,8 @@ export function GasFuelForm(props: Props) {
                   type="number"
                   inputMode="numeric"
                   min={0}
+                  max={GAS_FUEL_MAX_COUNT}
+                  step={1}
                   className="h-11 w-full sm:h-10"
                   value={String(row.count)}
                   onChange={(e) =>
@@ -489,6 +491,8 @@ function CountRow({
         type="number"
         inputMode="numeric"
         min={0}
+        max={GAS_FUEL_MAX_COUNT}
+        step={1}
         className="h-11 w-24 shrink-0 sm:h-10"
         value={String(value)}
         onChange={(e) => onChange(wholeNumber(e.target.value))}
