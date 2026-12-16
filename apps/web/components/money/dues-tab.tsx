@@ -151,16 +151,37 @@ export function DuesTab({
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-2 text-left font-medium">Member</th>
-                    <th className="px-3 py-2 text-right font-medium">Owed</th>
-                    <th className="px-3 py-2 text-right font-medium">
+                    <th
+                      scope="col"
+                      className="px-4 py-2 text-left font-medium"
+                    >
+                      Member
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
+                      Owed
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
                       Received
                     </th>
-                    <th className="px-3 py-2 text-right font-medium">
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
                       Outstanding
                     </th>
-                    <th className="px-3 py-2 text-left font-medium">Status</th>
-                    <th className="px-4 py-2">
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-left font-medium"
+                    >
+                      Status
+                    </th>
+                    <th scope="col" className="px-4 py-2">
                       <span className="sr-only">Actions</span>
                     </th>
                   </tr>

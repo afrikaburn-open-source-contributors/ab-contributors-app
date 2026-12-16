@@ -112,7 +112,8 @@ function Legend({
   );
 }
 
-/** A stacked fill bar. Decorative — the legend beside it carries the numbers. */
+/** A stacked fill bar. Decorative — the legend beside it carries the numbers.
+ * Each part's `className` is its key, so no two parts may share one. */
 function StackedBar({
   parts,
   total,
@@ -128,9 +129,9 @@ function StackedBar({
       {total > 0 &&
         parts
           .filter((p) => p.value > 0)
-          .map((p, i) => (
+          .map((p) => (
             <span
-              key={i}
+              key={p.className}
               className={cn("h-full", p.className)}
               style={{ width: `${(p.value / total) * 100}%` }}
             />
@@ -333,12 +334,22 @@ function BiosSection({
 
 function ArrivalsChart({
   days,
+  headingId,
 }: {
   days: CampStatsView["buildStrike"]["arrivalsByDay"];
+  /** The id of the heading that names the chart's scroll region. */
+  headingId: string;
 }) {
   const max = Math.max(1, ...days.map((d) => d.count));
   return (
-    <div className="overflow-x-auto">
+    // Focusable so the horizontal scroll is reachable by keyboard in every
+    // browser, not only where a scroller takes focus by itself.
+    <div
+      className="overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      role="region"
+      aria-labelledby={headingId}
+      tabIndex={0}
+    >
       <ol
         className="flex min-w-fit items-end gap-1 border-b border-border sm:gap-3"
         aria-label="Arrivals per day"
@@ -349,7 +360,6 @@ function ArrivalsChart({
             <li
               key={d.date}
               className="flex min-w-10 flex-1 flex-col items-center gap-1.5 sm:min-w-12"
-              aria-label={`${label.long}, ${d.phase}: ${plural(d.count, "arrival", "arrivals")}`}
             >
               <span
                 className={cn(
@@ -365,6 +375,11 @@ function ArrivalsChart({
                 style={{ height: `${Math.round((d.count / max) * 96)}px` }}
                 aria-hidden
               />
+              {/* The item's text for screen readers: an `aria-label` on a
+                  list item is announced unevenly. */}
+              <span className="sr-only">
+                {`${label.long}, ${d.phase}: ${plural(d.count, "arrival", "arrivals")}`}
+              </span>
             </li>
           );
         })}
@@ -387,6 +402,9 @@ function ArrivalsChart({
     </div>
   );
 }
+
+/** The page renders one Build and strike section, so a fixed id is unique. */
+const ARRIVALS_HEADING_ID = "stats-arrivals-per-day";
 
 function BuildStrikeSection({
   buildStrike,
@@ -427,10 +445,16 @@ function BuildStrikeSection({
         </div>
         {buildStrike.arrivalsByDay.length > 0 && (
           <div className="flex flex-col gap-3">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <h4
+              id={ARRIVALS_HEADING_ID}
+              className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
+            >
               Arrivals per day
-            </h3>
-            <ArrivalsChart days={buildStrike.arrivalsByDay} />
+            </h4>
+            <ArrivalsChart
+              days={buildStrike.arrivalsByDay}
+              headingId={ARRIVALS_HEADING_ID}
+            />
           </div>
         )}
         <p className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -486,9 +510,9 @@ function ShiftsSection({
         </div>
 
         <div className="flex flex-col gap-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             By team
-          </h3>
+          </h4>
           <div className="overflow-hidden rounded-lg border border-border">
             <div
               className="hidden grid-cols-[minmax(8rem,12rem)_1fr_7rem_6rem] gap-4 bg-secondary/30 px-4 py-2 text-xs text-muted-foreground sm:grid"
@@ -538,7 +562,7 @@ function ShiftsSection({
                     </div>
                     <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">
                       {t.filled} of {t.spots}
-                      <span className="sm:hidden"> filled</span>
+                      <span className="sm:sr-only"> filled</span>
                     </span>
                   </li>
                 );
@@ -549,9 +573,9 @@ function ShiftsSection({
 
         {next.days.length > 0 && (
           <div className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               Open in the next 7 days
-            </h3>
+            </h4>
             <ul className="grid gap-2 sm:grid-cols-3">
               {next.days.map((d) => (
                 <li key={d.date}>

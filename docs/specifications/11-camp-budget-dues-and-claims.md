@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #111; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `BUDGET-003`, `BUDGET-004`, `BUDGET-005`, `BUDGET-006`, `BUDGET-007`, `BUDGET-008`, `BUDGET-009`, `BUDGET-011`, `BUDGET-012`, `BUDGET-013`, `BUDGET-015`, `BUDGET-016`, `BUDGET-017`, `BUDGET-018`, `BUDGET-021`, `BUDGET-052` (the camp fee), `BUDGET-054`, `BUDGET-057`, `BUDGET-058`, `BUDGET-060`, `BUDGET-061`, `BUDGET-062` (camp level only); partial: `BUDGET-001` / `BUDGET-002` (one set of planned figures with a draft or approved status; the plan stays editable after approval, see Implementation gaps), `BUDGET-010` / `BUDGET-059` (divided by the camp's current members, not by the edition's campers), `BUDGET-022` to `BUDGET-048` (11 starter spending categories; the rest are added by name under `BUDGET-054`), `BUDGET-049` (a contingency percentage, not a category), `BUDGET-019` / `BUDGET-020` (ordinary income categories a camp adds); Requirements section 8 as **records only**: `PAY-010`, `PAY-011`, `PAY-012`, `PAY-018`, `PAY-019`, `PAY-020`, partial `PAY-004` (instalments are any number of recorded amounts; nothing is collected and there is no schedule), and the section's closing line "Administrators must also be able to record EFT, cash or manually reconciled payments"; theme camps only |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |

@@ -294,10 +294,7 @@ test.describe("camp lead — camp statistics", () => {
       .getByRole("listitem");
     // 24 April is before the event opens on the 26th: a build-day arrival.
     await expect(arrivals).toHaveCount(1);
-    await expect(arrivals.first()).toHaveAttribute(
-      "aria-label",
-      /build: 1 arrival$/,
-    );
+    await expect(arrivals.first()).toHaveText(/build: 1 arrival$/);
 
     // ── The lead adds a one-spot shift: the Shifts section appears ──────
     await createOneSpotShift(leadPage, camp.slug, shiftName);
