@@ -1,6 +1,8 @@
 import { FireExtinguisher } from "lucide-react";
 import {
+  EXTINGUISHER_BLOCK_M2,
   EXTINGUISHER_SIZE,
+  EXTINGUISHER_UNITS_PER_BLOCK,
   GENERATOR_EXTINGUISHER_SIZE,
   type ExtinguisherEstimate,
 } from "@quagga/core";
@@ -44,8 +46,9 @@ export function ExtinguishersCard({
             }`}
       </p>
       <p className="text-xs text-muted-foreground">
-        2 × {EXTINGUISHER_SIZE} for each 100 m², or part of 100 m², of every
-        tent or shade structure (a 150 m² tent needs 4)
+        {EXTINGUISHER_UNITS_PER_BLOCK} × {EXTINGUISHER_SIZE} for each{" "}
+        {EXTINGUISHER_BLOCK_M2} m², or part of {EXTINGUISHER_BLOCK_M2} m², of
+        every tent or shade structure (a 150 m² tent needs 4)
         {estimate.generators > 0
           ? `, and a ${GENERATOR_EXTINGUISHER_SIZE} one close by every generator`
           : ""}

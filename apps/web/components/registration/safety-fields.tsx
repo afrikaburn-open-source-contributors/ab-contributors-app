@@ -17,6 +17,7 @@ import {
   EXTINGUISHER_RULE_TEXT,
   EXTINGUISHER_SERVICE_NOTE,
   formatLitres,
+  GENERATOR_EXTINGUISHER_SIZE,
   SAFETY_POLICY_LINKS,
   type ExtinguisherEstimate,
   type ExtinguisherRow,
@@ -164,7 +165,9 @@ export function WaterEstimateBox({
 
 /** "Bedouin tent · 12 × 8 m · 96 m²". */
 export function extinguisherRowLabel(r: ExtinguisherRow): string {
-  if (r.kind === "generator") return `${r.name} · 1.5 kg extinguisher close by`;
+  if (r.kind === "generator") {
+    return `${r.name} · ${GENERATOR_EXTINGUISHER_SIZE} extinguisher close by`;
+  }
   const dims =
     r.shape === "circle"
       ? `Ø ${trim(r.width)} m`
@@ -240,7 +243,9 @@ export function ExtinguisherGuidance({
             >
               <span className="min-w-0">{extinguisherRowLabel(r)}</span>
               <span className="shrink-0 font-semibold tabular-nums">
-                {r.kind === "generator" ? `${r.generatorUnits} × 1.5 kg` : r.units}
+                {r.kind === "generator"
+                  ? `${r.generatorUnits} × ${GENERATOR_EXTINGUISHER_SIZE}`
+                  : r.units}
               </span>
             </li>
           ))}

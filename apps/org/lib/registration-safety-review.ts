@@ -3,7 +3,9 @@ import {
   describeExtinguishers,
   describeGasFuelRecord,
   describeWaterEstimate,
+  EXTINGUISHER_BLOCK_M2,
   EXTINGUISHER_SIZE,
+  EXTINGUISHER_UNITS_PER_BLOCK,
   extinguisherEstimate,
   formatLitres,
   fuelDepotAdvice,
@@ -170,7 +172,7 @@ export function safetyReviewFields(i: SafetyReviewInput): SafetyReviewField[] {
     );
     out.push({
       label: "Extinguishers (from the pinned layout)",
-      value: `${describeExtinguishers(e)} — 2 × ${EXTINGUISHER_SIZE} for each 100 m², or part of 100 m², of every tent or shade structure. Serviced extinguishers are checked on site.`,
+      value: `${describeExtinguishers(e)} — ${EXTINGUISHER_UNITS_PER_BLOCK} × ${EXTINGUISHER_SIZE} for each ${EXTINGUISHER_BLOCK_M2} m², or part of ${EXTINGUISHER_BLOCK_M2} m², of every tent or shade structure. Serviced extinguishers are checked on site.`,
       wide: true,
     });
     const structures = e.rows
