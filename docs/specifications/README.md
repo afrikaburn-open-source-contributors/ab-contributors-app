@@ -54,3 +54,4 @@ remain under [`../technical-spec/`](../technical-spec/README.md).
 | [`12-camp-layout-editor.md`](12-camp-layout-editor.md) | `in review` (held for Decision 011) | `CORE-008`, `LAYOUT-001–039/043`, `TENT-001–003/005–010/013/014/016–027/029`, `REG-012`, `PREVYR-005` | Spec 11 |
 | [`13-camp-meetings-and-calendar.md`](13-camp-meetings-and-calendar.md) | `in review` | `COMM-011`; partial `COMM-010` | Spec 12 |
 | [`14-camp-teams-and-team-chat.md`](14-camp-teams-and-team-chat.md) | `in review` | `COMM-014`; partial `COMM-008/012/013/016`, `CORE-003` | Spec 13 |
+| [`15-team-audiences.md`](15-team-audiences.md) | `in review` | partial `COMM-011/012`; touches `COMM-014` | Spec 14 |
