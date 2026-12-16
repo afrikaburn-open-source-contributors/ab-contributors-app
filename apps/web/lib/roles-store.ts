@@ -10,6 +10,7 @@ import {
   canDeleteRoleKind,
   canRenameRoleKind,
   enforceKindPermissions,
+  holdsCaptainRole,
   isInReviewStatus,
   isRegisteredStatus,
   isValidRoleName,
@@ -873,6 +874,9 @@ export async function respondToOfficer(
 export interface ViewerPermissionMembership {
   structuralRole: MembershipRole;
   rolePermissions: ProjectPermissions[];
+  /** Holds the camp's Captain role (its KIND, accepted consent). Read by the
+   * member-notes export (@quagga/core `canExportMemberNotes`); absent = no. */
+  holdsCaptainRole?: boolean;
 }
 
 /**
@@ -914,8 +918,15 @@ export async function getMemberPermissions(
   const heldIds = new Set(held.map((h) => h.projectRoleId));
 
   const rolePermissions: ProjectPermissions[] = [];
-  // Baseline is held by everyone (derived — no stored assignment).
-  if (baseline) rolePermissions.push(baseline.permissions);
+  // Baseline is held by everyone (derived — no stored assignment). Read
+  // through the kind rule too, as writes are (`setRolePermissions`): a
+  // baseline row stored with `member_notes` (before the rule existed, or by a
+  // direct write) must not open the camp's private notes to every member
+  // (docs/specifications/16-member-notes-and-duplicate-hints.md).
+  if (baseline)
+    rolePermissions.push(
+      enforceKindPermissions(baseline.kind, baseline.permissions),
+    );
   for (const r of roles) {
     if (r.kind === "baseline") continue;
     // Read through the kind rule, not just written through it: a captain row
@@ -926,7 +937,13 @@ export async function getMemberPermissions(
       rolePermissions.push(enforceKindPermissions(r.kind, r.permissions));
   }
 
-  return { structuralRole: m.role, rolePermissions };
+  return {
+    structuralRole: m.role,
+    rolePermissions,
+    holdsCaptainRole: holdsCaptainRole(
+      roles.filter((r) => heldIds.has(r.id)).map((r) => r.kind),
+    ),
+  };
 }
 
 /** The baseline role id for a group (the "everyone" audience), or null. */
