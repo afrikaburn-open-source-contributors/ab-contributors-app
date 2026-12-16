@@ -21,19 +21,19 @@
 // them next to the extinguishers; the app never asks for, counts or suggests
 // them.
 
-import type {
-  FireKind,
-  GasFuelRecord,
-  LayoutDocument,
-  LayoutObject,
-  NestedLayoutObject,
+import {
+  FireKind as FireKindSchema,
+  type FireKind,
+  type GasFuelRecord,
+  type LayoutDocument,
+  type LayoutObject,
+  type NestedLayoutObject,
+  type NotificationPayload,
 } from "@quagga/types";
-import { FireKind as FireKindSchema } from "@quagga/types";
 import { footprintArea } from "@quagga/geo";
 import { objectFootprint } from "./camp-layout";
 import { findCatalogEntry, type LayoutCatalogEntry } from "./layout-catalog";
 import { hasProjectPermission, type PermissionMembership } from "./project-permissions";
-import type { NotificationPayload } from "@quagga/types";
 
 // --- Policy links (Ryan's decision 9 in the source spec: links only, never a read-check) -----------------
 
@@ -548,9 +548,10 @@ export function shouldOfferGasFuelCarryForward(facts: {
   return facts.canEdit && !facts.hasRecord && facts.hasSource;
 }
 
-/** The copy that goes into the new edition: the data, nothing else. Totals
- * are recomputed; the notice columns start empty because the copy is a
- * draft and sends nothing until saved. */
+/** The copy that goes into the new edition: the data, nothing else. No
+ * totals are stored, so none are copied (they are worked out from the rows
+ * when read); the notice columns start empty because the copy is a draft and
+ * sends nothing until saved. */
 export function copyGasFuelRecordForNewEdition(
   prior: GasFuelRecord,
 ): GasFuelRecord {

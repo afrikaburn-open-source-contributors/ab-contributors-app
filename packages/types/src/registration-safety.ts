@@ -24,7 +24,8 @@ export const FireKind = z.enum([
 ]);
 export type FireKind = z.infer<typeof FireKind>;
 
-/** Every fire kind, in the order the form shows them. */
+/** Every fire kind, in the schema's (stored) order. The registration form
+ * sorts them into its own display order. */
 export const FIRE_KINDS: readonly FireKind[] = FireKind.options;
 
 /** What a camp sees next to each fire kind. */
