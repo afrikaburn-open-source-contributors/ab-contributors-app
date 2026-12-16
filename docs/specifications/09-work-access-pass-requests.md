@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #109; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `WAP-001`, `WAP-003`, `WAP-004`, `WAP-005`, `WAP-007`, `WAP-008`, `WAP-009`, `WAP-015`; partial: `WAP-006` (one pass per member per list; a person on two projects' lists is shown, not prevented), `WAP-011` / `WAP-012` (build and strike are recorded on the pass, not used as an eligibility rule), `WAP-014` (arrival is recorded on the pass; it is the approved one only while the list stays unchanged), `CORE-005`, `CREATIVE-014` (the request moves from the registration form to a Passes page), `STATS-030` / `STATS-031` (lead's Passes tile only); changes the surface of `REG-018` (see Implementation gaps) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
