@@ -85,8 +85,8 @@ with this information that the tool watches them.
 ## The general audit trail (`/audit`)
 
 `apps/org/lib/medical-audit.ts` — `getMedicalAccessLog` (a 30-day window,
-capped) and `getAuditTrail` (the whole trail, chronological, no derived
-judgement). Shown at `/audit` (any org rank). It shows **who looked at
+capped) and `getAuditTrail` (the trail less the camp-private
+member-records rows, chronological, no derived judgement). Shown at `/audit` (any org rank). It shows **who looked at
 whose notes, never the notes** — reading the trail itself is not a
 disclosure and writes no audit row.
 
