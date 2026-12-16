@@ -32,7 +32,9 @@ interface Fixtures {
   /**
    * Hold a cross-worker lock on deployment-wide state until this test ends —
    * released in teardown, so a failed or timed-out test still lets go. Only for
-   * state the product makes a singleton (lib/exclusive.ts says why).
+   * state the product makes a singleton (lib/exclusive.ts says why). The lock
+   * is a socket on 127.0.0.1, so it serialises workers on ONE host only: it
+   * does not keep a runner on another machine out of a shared deployment.
    */
   holdDeploymentLock: (name: DeploymentLock) => Promise<void>;
 }

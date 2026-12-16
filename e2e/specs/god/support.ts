@@ -152,7 +152,10 @@ export async function demoteVisibleRow(page: Page): Promise<void> {
 // doors), and on a page of its own, so a test that died mid-dialog on ITS page
 // cannot wedge the restore. Call both while holding the "department-domains"
 // lock: afterEach hooks run before fixture teardown, so the lock is still held
-// when the restore writes.
+// when the restore writes. That lock covers ONE host only: against a shared
+// preview or production, a runner on another machine is not kept out, and the
+// restore can delete that runner's departments and revert ownership changes
+// made meanwhile.
 //
 // WHAT IS SNAPSHOTTED: the PERMANENT departments (the seeded pair) only. They
 // are where ownership lives between runs, and they cannot disappear mid-read.
