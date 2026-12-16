@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleCheck, History, ShieldAlert, Undo2 } from "lucide-react";
 import { WAP_RETURN_NOTE_MAX } from "@quagga/types";
@@ -33,6 +33,13 @@ export function ListDecision({
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState("");
   const disabled = !canDecide || Boolean(refusal) || pending;
+  const waitingId = useId();
+  const refusalId = useId();
+  // Disabled buttons point at the sentence that says why.
+  const describedBy =
+    [!canDecide && waitingId, refusal && refusalId]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   function approve() {
     startTransition(async () => {
@@ -62,9 +69,15 @@ export function ListDecision({
   return (
     <div className="flex flex-col gap-4">
       {!canDecide && (
-        <p className="text-sm text-muted-foreground">{waitingCopy}</p>
+        <p id={waitingId} className="text-sm text-muted-foreground">
+          {waitingCopy}
+        </p>
       )}
-      <Button onClick={approve} disabled={disabled}>
+      <Button
+        onClick={approve}
+        disabled={disabled}
+        aria-describedby={describedBy}
+      >
         <CircleCheck aria-hidden />
         Approve list
       </Button>
@@ -85,13 +98,17 @@ export function ListDecision({
           variant="secondary"
           onClick={sendBack}
           disabled={disabled || note.trim() === ""}
+          aria-describedby={describedBy}
         >
           <Undo2 aria-hidden />
           Return with note
         </Button>
       </div>
       {refusal && (
-        <p className="flex items-start gap-2 text-xs text-muted-foreground">
+        <p
+          id={refusalId}
+          className="flex items-start gap-2 text-xs text-muted-foreground"
+        >
           <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>{refusal}</span>
         </p>

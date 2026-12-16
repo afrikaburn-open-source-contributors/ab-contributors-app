@@ -93,6 +93,7 @@ export function WapOverviewFilters({
         size="sm"
         value={pendingOnly ? "pending" : ""}
         onValueChange={(v) => update("pending", v === "pending" ? "1" : null)}
+        aria-label="Pending requests"
       >
         <ToggleGroupItem value="pending">
           <Hourglass className="h-4 w-4" aria-hidden />

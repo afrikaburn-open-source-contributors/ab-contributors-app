@@ -140,7 +140,7 @@ export function TeamChatThread({
   async function send(event: React.FormEvent) {
     event.preventDefault();
     const body = draft.trim();
-    if (!body) return;
+    if (!body || busy) return;
     const result = await run(() => actions.send({ ...target, body }));
     if (result?.ok) {
       setDraft("");
@@ -258,15 +258,12 @@ export function TeamChatThread({
         </section>
       )}
 
-      <div
-        className="flex items-center gap-3 text-xs text-muted-foreground"
-        role="separator"
-      >
+      <p className="flex items-center gap-3 text-xs text-muted-foreground">
         <span className="h-px flex-1 bg-border" aria-hidden />
         You joined on {DAY.format(new Date(joinedAt))} · you see messages from
         here on
         <span className="h-px flex-1 bg-border" aria-hidden />
-      </div>
+      </p>
 
       <ol aria-label={`${teamName} team chat`} className="flex flex-col gap-2">
         {messages.length === 0 && (
@@ -411,6 +408,9 @@ export function TeamChatThread({
             maxLength={MESSAGE_MAX_LENGTH}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              // An Enter that confirms IME input (Chinese, Japanese, Korean)
+              // finishes the word; it does not send.
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 e.currentTarget.form?.requestSubmit();
@@ -418,7 +418,10 @@ export function TeamChatThread({
             }}
             placeholder={`Message ${teamName}`}
             aria-label={`Message ${teamName}`}
-            disabled={busy}
+            // Read-only, not disabled, while sending: a disabled textarea
+            // drops focus, and keyboard and screen reader users lose their
+            // place on every send.
+            readOnly={busy}
           />
           <div className="flex justify-end">
             <Button

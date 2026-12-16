@@ -65,9 +65,10 @@ import { db, schema, withTransaction, type Tx } from "./db";
 // ID) or medical notes. The bio is read for its completion stamp only.
 //
 // FREE CAMPS. "Also has a pass from {project}" names the other project even
-// when it is a free camp — the narrow, decided exception (AGENTS.md, under the
-// free-camp law). It is computed ONLY by `wapDuplicateHolders`, ONLY for a
-// viewer who manages this project, and ONLY for people on this list.
+// when it is a free camp — a narrow exception to the AGENTS.md free-camp rule,
+// proposed and pending sign-off (Spec 09, Implementation gaps). It is computed
+// ONLY by `wapDuplicateHolders`, ONLY for a viewer who manages this project,
+// and ONLY for people on this list.
 
 export type WapResult<T = object> =
   ({ ok: true } & T) | { ok: false; error: string };
@@ -997,6 +998,7 @@ export async function removeWorkAccessPass(input: {
       onList: allocation !== null,
     });
     if (!decision.ok) return refused(decision.reason);
+    if (!allocation) return refused("not_on_list");
     await tx
       .delete(schema.wapAllocations)
       .where(
@@ -1009,7 +1011,7 @@ export async function removeWorkAccessPass(input: {
     await audit(tx, input.actorUserId, WAP_AUDIT.remove, input.groupId, {
       registrationId: registration.id,
       allocationId: input.allocationId,
-      membershipId: allocation!.membershipId,
+      membershipId: allocation.membershipId,
     });
     return { ok: true };
   });
@@ -1043,6 +1045,7 @@ export async function updateWorkAccessPass(input: {
       onList: allocation !== null,
     });
     if (!decision.ok) return refused(decision.reason);
+    if (!allocation) return refused("not_on_list");
     const [planRow] = await tx
       .select({
         joiningBuild: schema.membershipLogistics.joiningBuild,
@@ -1053,7 +1056,7 @@ export async function updateWorkAccessPass(input: {
       .from(schema.membershipLogistics)
       .where(
         and(
-          eq(schema.membershipLogistics.membershipId, allocation!.membershipId),
+          eq(schema.membershipLogistics.membershipId, allocation.membershipId),
           eq(schema.membershipLogistics.editionId, input.edition.id),
         ),
       )
@@ -1068,10 +1071,10 @@ export async function updateWorkAccessPass(input: {
     if (!valid.ok) return refused(valid.reason);
     const next = normalizeWapOverrides(input.overrides, plan);
     const unchanged =
-      next.arrivalDate === allocation!.arrivalDate &&
-      next.departureDate === allocation!.departureDate &&
-      next.build === allocation!.build &&
-      next.strike === allocation!.strike;
+      next.arrivalDate === allocation.arrivalDate &&
+      next.departureDate === allocation.departureDate &&
+      next.build === allocation.build &&
+      next.strike === allocation.strike;
     // Saving what is already there is not an edit — it must not knock an
     // approved list back to draft.
     if (unchanged) return { ok: true };

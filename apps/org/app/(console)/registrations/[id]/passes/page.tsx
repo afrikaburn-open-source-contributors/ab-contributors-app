@@ -158,8 +158,13 @@ export default async function RegistrationPassesPage({
                 role="progressbar"
                 aria-label="Passes allocated"
                 aria-valuemin={0}
-                aria-valuemax={review.totalGranted}
-                aria-valuenow={allocated}
+                aria-valuemax={Math.max(review.totalGranted, 1)}
+                aria-valuenow={
+                  review.totalGranted > 0
+                    ? Math.min(allocated, review.totalGranted)
+                    : 0
+                }
+                aria-valuetext={`${allocated} of ${review.totalGranted} allocated`}
               >
                 <div
                   className="h-full rounded-full bg-accent"
