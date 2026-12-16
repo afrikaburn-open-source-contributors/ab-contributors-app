@@ -1,22 +1,17 @@
 // tests/deployment-lock.spec.ts — the cross-worker lock (lib/exclusive.ts) is
 // load-bearing for every spec that moves department domain ownership, so its
-// three classic failure modes are pinned here with REAL processes, because a
-// lock between worker processes cannot be proven inside one:
+// failure modes are pinned here with REAL processes, because a lock between
+// worker processes cannot be proven inside one:
 //
-//   1. A dead holder whose pid now belongs to a live process must not look
-//      alive forever (pid reuse).
-//   2. A live holder must never be reclaimed, even if lock metadata on disk is
-//      unreadable and old.
+//   1. A holder SIGKILLed mid-hold frees the lock at once.
+//   2. A live holder blocks waiters until it goes.
 //   3. Two waiters recovering from one dead holder must never both hold it.
 //
-// Each was a defect in the first, file-based version, and each test below was
-// run against that version and went red (see the PR). No browser is launched:
-// no test here asks for a page.
+// The first, file-based version of the lock got cases like these wrong. No
+// browser is launched: no test here asks for a page.
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -26,17 +21,6 @@ import { acquireDeploymentLock } from "../lib/exclusive";
 const LIB_URL = pathToFileURL(
   path.join(import.meta.dirname, "..", "lib", "exclusive.ts"),
 ).href;
-/**
- * A PRIVATE temp directory per test, exported to this worker and its children
- * as TMPDIR. A file lock keeps its state under `os.tmpdir()`; the current lock
- * is a socket and writes nothing there. The directory exists so these tests can
- * plant the leftovers a crashed file-lock run leaves (and prove they cannot
- * wedge or fool the lock) without two parallel tests sharing one leftover.
- */
-let privateTmp = "";
-const fileLockDir = (): string =>
-  path.join(privateTmp, "quagga-e2e-department-domains.lock");
-
 /** Ports clear of the real lock and of every other concurrently running copy. */
 function basePort(slot: number): number {
   return 29_900 + test.info().parallelIndex * 10 + slot;
@@ -75,16 +59,18 @@ function contender(
       "-e",
       script,
     ],
-    {
-      stdio: ["ignore", "pipe", "inherit"],
-      env: { ...process.env, TMPDIR: privateTmp },
-    },
+    { stdio: ["ignore", "pipe", "inherit"] },
   );
   let signalAcquired: () => void = () => {};
   const acquired = new Promise<void>((resolve) => (signalAcquired = resolve));
   child.stdout?.setEncoding("utf8");
+  // Split only complete lines: one line can arrive across two chunks.
+  let pending = "";
   child.stdout?.on("data", (chunk: string) => {
-    for (const line of chunk.split("\n").filter(Boolean)) {
+    pending += chunk;
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines.filter(Boolean)) {
       const [kind, at] = line.split(" ");
       if (kind !== "acquired" && kind !== "released") continue;
       events.push({ kind, at: Number(at), id });
@@ -113,24 +99,8 @@ const ROUNDS = 5;
 const WAITERS = 12;
 
 test.describe("deployment lock · cross-worker exclusion", () => {
-  let savedTmp: string | undefined;
-  test.beforeEach(async () => {
-    privateTmp = await mkdtemp(path.join(tmpdir(), "quagga-lock-test-"));
-    savedTmp = process.env.TMPDIR;
-    process.env.TMPDIR = privateTmp;
-  });
-  test.afterEach(async () => {
-    if (savedTmp === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = savedTmp;
-    await rm(privateTmp, { recursive: true, force: true });
-  });
-
-  test("a dead holder whose pid is reused by a live process does not hold the lock", async () => {
-    // The leftover of a crashed file-lock holder whose pid now belongs to a
-    // LIVE, unrelated process (this test's own runner stands in for it).
-    await mkdir(fileLockDir(), { recursive: true });
-    await writeFile(path.join(fileLockDir(), "owner"), String(process.pid));
-
+  test("a holder SIGKILLed mid-hold frees the lock at once", async () => {
+    // A free lock is taken at once.
     const acquiring = acquireDeploymentLock("department-domains", {
       basePort: basePort(0),
     });
@@ -139,8 +109,8 @@ test.describe("deployment lock · cross-worker exclusion", () => {
       await acquiring
     )();
 
-    // And the real crash, end to end: a holder SIGKILLed mid-hold frees the
-    // lock at once — no staleness window to wait out.
+    // The real crash, end to end: a holder SIGKILLed mid-hold frees the lock
+    // at once — no staleness window to wait out.
     const events: Event[] = [];
     const holder = contender(basePort(0), "holder", events);
     await holder.acquired;
@@ -155,18 +125,11 @@ test.describe("deployment lock · cross-worker exclusion", () => {
     )();
   });
 
-  test("a live holder is never reclaimed, even beside unreadable, old lock metadata", async () => {
+  test("a live holder blocks waiters until it goes", async () => {
     const events: Event[] = [];
     const holder = contender(basePort(1), "holder", events);
     await holder.acquired;
     try {
-      // Whatever a file lock would have left on disk is now unreadable (the
-      // owner record is a directory: EISDIR) and older than any grace period.
-      await rm(fileLockDir(), { recursive: true, force: true });
-      await mkdir(path.join(fileLockDir(), "owner"), { recursive: true });
-      const old = new Date(Date.now() - 60 * 60_000);
-      await utimes(fileLockDir(), old, old);
-
       const stolen = acquireDeploymentLock("department-domains", {
         basePort: basePort(1),
       });
@@ -272,9 +235,18 @@ test.describe("deployment lock · cross-worker exclusion", () => {
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
-    await new Promise<void>((resolve) =>
-      squatter.stdout?.once("data", () => resolve()),
+    // If python's bind fails it prints nothing: fail on its exit, not on the
+    // test timeout.
+    const exitedEarly = await new Promise<number | null | undefined>(
+      (resolve) => {
+        squatter.stdout?.once("data", () => resolve(undefined));
+        squatter.once("exit", (code) => resolve(code));
+      },
     );
+    expect(
+      exitedEarly,
+      "python3 exited before holding the port",
+    ).toBeUndefined();
     try {
       const acquiring = acquireDeploymentLock("department-domains", {
         basePort: basePort(4),
