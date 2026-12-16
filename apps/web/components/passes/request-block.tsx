@@ -81,6 +81,7 @@ export function RequestBlock({
         variant="outline"
         className={className}
         disabled={!canAsk}
+        aria-describedby={canAsk ? undefined : "wap-request-blocked"}
         onClick={() => setOpen(true)}
       >
         <Plus className="h-4 w-4" aria-hidden />
@@ -185,7 +186,10 @@ export function RequestBlock({
       {/* Why "Ask for more" is disabled — the pending ask, an unsubmitted
           registration — in the words of the rule the action enforces. */}
       {windowState === "open" && requestBlocked && (
-        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <p
+          id="wap-request-blocked"
+          className="flex items-start gap-2 text-sm text-muted-foreground"
+        >
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {requestBlocked}
         </p>
