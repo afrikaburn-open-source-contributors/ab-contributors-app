@@ -1159,11 +1159,21 @@ function SafetyGates({
   onChange: (patch: Partial<RegistrationValues>) => void;
 }) {
   const s = safety.suggestions;
-  const generator = values.s4HasGenerator ?? (s.generator ? true : null);
-  const fire = values.s4HasFire ?? (s.fire ? true : null);
-  const gas = values.s4HasGasOrFuel ?? (s.gas ? true : null);
-  const fireKinds =
-    values.s4HasFire === null && s.fire ? s.fireKinds : values.s4FireKinds;
+  // What is shown is exactly what the first edit will adopt (updateS4), so
+  // the display and the saved answer cannot disagree.
+  const shown = adoptGateSuggestions(
+    {
+      s4HasGenerator: values.s4HasGenerator,
+      s4HasFire: values.s4HasFire,
+      s4FireKinds: values.s4FireKinds,
+      s4HasGasOrFuel: values.s4HasGasOrFuel,
+    },
+    s,
+  );
+  const generator = shown.s4HasGenerator;
+  const fire = shown.s4HasFire;
+  const gas = shown.s4HasGasOrFuel;
+  const fireKinds = shown.s4FireKinds;
 
   return (
     <section
