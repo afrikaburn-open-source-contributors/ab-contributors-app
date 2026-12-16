@@ -190,6 +190,13 @@ and nothing counts things that do not exist yet (fees, tickets, passes).
 **Updated by port-wave cluster 3 (Spec 03).** STATS-017/018/019/022/024/025
 moved from ❌ to 🚧.
 
+**Spec 10 (in review).** [Spec 10](../specifications/10-camp-statistics.md)
+ports source `b3bcb7f`: the roster counts skip deleted accounts, and theme
+camps get a camp statistics page and a per-member participation summary.
+Spec 10 reads STATS-022 as onboarding completion and STATS-018/019 as camp
+tenure, not the bio's first-time flag. This section's marks are updated when
+Spec 10 is approved.
+
 ## 6. Shift management 🚧
 
 **Requirement IDs:** ✅ SHIFT-001, SHIFT-003–SHIFT-005, SHIFT-008, SHIFT-010, SHIFT-012, SHIFT-013, SHIFT-017–SHIFT-019, SHIFT-021, SHIFT-022, SHIFT-025 · 🚧 SHIFT-002, SHIFT-020 · ❌ SHIFT-006, SHIFT-007, SHIFT-009, SHIFT-011, SHIFT-014–SHIFT-016, SHIFT-023, SHIFT-024, SHIFT-026–SHIFT-029 _(Requirements §6)_
