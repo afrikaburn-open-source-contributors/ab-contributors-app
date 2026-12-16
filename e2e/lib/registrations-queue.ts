@@ -26,7 +26,9 @@ export async function gotoRegistrationsQueuePage(
   const rendered = page
     .getByText(/^Showing \d+–\d+ of \d+$/)
     .or(page.getByText(/no registrations|no active edition is seeded/i))
-    // The screens that replace the queue, so the caller can name them.
+    // The screens that replace the queue count as rendered too, so the wait
+    // ends on them. Only the camp-lead and org-staff walks name one (the staff
+    // gate); anything else still ends in the walk's generic "never appeared".
     .or(page.getByText(/restricted to afrikaburn staff/i))
     .or(page.getByText(/this side is for afrikaburn staff/i))
     .or(page.getByText(/you have console access/i))
