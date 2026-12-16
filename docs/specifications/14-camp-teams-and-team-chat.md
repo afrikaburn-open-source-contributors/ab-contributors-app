@@ -289,9 +289,6 @@ Requirements. These are review notes; they do **not** change Behaviour above.
   leads and camp leads"; as built a camp lead must also be on the team.
 - **Note (reports):** a report from a multi-person chat names one reported
   person; the copies show every selected sender's handle to the org reviewer.
-- **Note (ids):** the team page returns the chat's conversation id to any
-  camp member, on the team or not; `/messages/[id]` still refuses a
-  non-member.
 - **Note (references):** source comments cite "epic #69", "epic #53",
   "epic #57" and frames T1 to T4, which point to the source repo's issues and
   canvas. This port keeps them as provenance, written "feature-source epic"
