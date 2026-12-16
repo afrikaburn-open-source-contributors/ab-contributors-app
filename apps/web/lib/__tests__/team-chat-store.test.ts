@@ -86,6 +86,34 @@ function queueUnseated(campRole: string | null, participants = PARTICIPANTS) {
   );
 }
 
+/** As `queueSeated`, for the load inside a write's transaction: the team row
+ * is re-read under the lock after the seat, and its `archivedAt` decides. */
+function queueSeatedLocked(
+  seat: { role: string; isLead: boolean },
+  over: { team?: Record<string, unknown>; timer?: string } = {},
+) {
+  const team = teamRow(over.team);
+  dbMock.queue(
+    [team],
+    [seat],
+    /* team row, held */ [{ archivedAt: team.archivedAt }],
+    [{ id: CONVO, timer: over.timer ?? OFF }],
+    PARTICIPANTS,
+  );
+}
+
+/** As `queueUnseated`, for the load inside a write's transaction. */
+function queueUnseatedLocked(campRole: string | null) {
+  dbMock.queue(
+    [teamRow()],
+    /* not on the team */ [],
+    /* team row, held */ [{ archivedAt: null }],
+    campRole ? [{ role: campRole }] : [],
+    [{ id: CONVO, timer: OFF }],
+    PARTICIPANTS,
+  );
+}
+
 function message(id: string, over: Record<string, unknown> = {}) {
   return {
     id,
@@ -196,7 +224,7 @@ describe("posting into a team chat", () => {
   it("refuses a member removed between the check and the lock", async () => {
     queueSeated({ role: MEMBER, isLead: false });
     // Inside the transaction: removed meanwhile, so no seat any more.
-    queueUnseated(MEMBER);
+    queueUnseatedLocked(MEMBER);
     const result = await store.sendTeamMessage({ ...at(ALICE), body: "hi" });
     expect(result.ok).toBe(false);
     expect(dbMock.writesTo(schema.messages)).toHaveLength(0);
@@ -204,7 +232,7 @@ describe("posting into a team chat", () => {
 
   it("posts for a member, with the expiry of the timer in force, under the seat lock", async () => {
     queueSeated({ role: MEMBER, isLead: false });
-    queueSeated({ role: MEMBER, isLead: false }, { timer: SEVEN_DAYS });
+    queueSeatedLocked({ role: MEMBER, isLead: false }, { timer: SEVEN_DAYS });
     const result = await store.sendTeamMessage({
       ...at(ALICE),
       body: "call me on 082 555 0100",
@@ -218,12 +246,14 @@ describe("posting into a team chat", () => {
       kind: "text",
       expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
     });
-    // The lock is taken on the SEAT query (team_members joined to the
-    // membership and the account) — not some other select in the load.
+    // The locks are taken on the SEAT query (team_members joined to the
+    // membership and the account) and then on the team row — not some other
+    // select in the load.
     const locked = dbMock.queries.filter(
       (q) => q.tx && q.called("for") && q.arg("for") === "share",
     );
-    expect(locked).toHaveLength(1);
+    expect(locked).toHaveLength(2);
+    expect(locked[1]!.arg("from")).toBe(schema.shiftTeams);
     const of = (
       locked[0]!.calls.find((c) => c.method === "for")!.args[1] as {
         of: unknown[];
@@ -237,7 +267,10 @@ describe("posting into a team chat", () => {
 
   it("an archived team's chat is read-only", async () => {
     queueSeated({ role: MEMBER, isLead: false }, { team: { archivedAt: NOW } });
-    queueSeated({ role: MEMBER, isLead: false }, { team: { archivedAt: NOW } });
+    queueSeatedLocked(
+      { role: MEMBER, isLead: false },
+      { team: { archivedAt: NOW } },
+    );
     const result = await store.sendTeamMessage({ ...at(ALICE), body: "hi" });
     expect(result.ok).toBe(false);
     expect(dbMock.writesTo(schema.messages)).toHaveLength(0);
@@ -246,7 +279,7 @@ describe("posting into a team chat", () => {
 
 describe("the team chat timer", () => {
   it("refuses a plain member", async () => {
-    queueSeated({ role: MEMBER, isLead: false });
+    queueSeatedLocked({ role: MEMBER, isLead: false });
     const result = await store.setTeamChatTimer({
       ...at(ALICE),
       timer: SEVEN_DAYS,
@@ -257,7 +290,7 @@ describe("the team chat timer", () => {
   });
 
   it("refuses a camp lead who is not on the team", async () => {
-    queueUnseated(LEAD);
+    queueUnseatedLocked(LEAD);
     const result = await store.setTeamChatTimer({
       ...at(JABU),
       timer: SEVEN_DAYS,
@@ -267,7 +300,7 @@ describe("the team chat timer", () => {
   });
 
   it("a team lead sets it, with a system line in the chat", async () => {
-    queueSeated({ role: MEMBER, isLead: true });
+    queueSeatedLocked({ role: MEMBER, isLead: true });
     const result = await store.setTeamChatTimer({
       ...at(ALICE),
       timer: SEVEN_DAYS,
@@ -280,7 +313,7 @@ describe("the team chat timer", () => {
   });
 
   it("a camp lead on the team sets it too", async () => {
-    queueSeated({ role: LEAD, isLead: false });
+    queueSeatedLocked({ role: LEAD, isLead: false });
     const result = await store.setTeamChatTimer({ ...at(ALICE), timer: OFF });
     expect(result).toEqual({ ok: true });
   });

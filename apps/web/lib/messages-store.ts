@@ -1430,6 +1430,21 @@ async function loadTeamChatFacts(
       })
     : await viewerQuery;
 
+  // Inside a transaction, hold the team row too — after the people, the same
+  // order the team writes take — and read `archived` from it, so an archive
+  // committing meanwhile either waits for this write or is seen by it.
+  let archivedAt = team.archivedAt;
+  if (lock) {
+    const [held] = await handle
+      .select({ archivedAt: schema.shiftTeams.archivedAt })
+      .from(schema.shiftTeams)
+      .where(eq(schema.shiftTeams.id, input.teamId))
+      .limit(1)
+      .for("share");
+    if (!held) return null;
+    archivedAt = held.archivedAt;
+  }
+
   // Not on the team: the camp role still decides nothing about READING, but
   // the caller may want it for a refusal's wording. Read it without a lock.
   let campRole: MembershipRole | null = seated?.role ?? null;
@@ -1475,7 +1490,7 @@ async function loadTeamChatFacts(
     teamId: team.teamId,
     teamName: team.teamName,
     campName: team.campName,
-    archived: team.archivedAt !== null,
+    archived: archivedAt !== null,
     conversationId: convo?.id ?? null,
     timer: readMessageTimer(convo?.timer),
     viewer: { userId: input.viewerUserId, campRole },
