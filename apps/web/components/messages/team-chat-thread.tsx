@@ -411,6 +411,9 @@ export function TeamChatThread({
             maxLength={MESSAGE_MAX_LENGTH}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              // An Enter that confirms IME input (Chinese, Japanese, Korean)
+              // finishes the word; it does not send.
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 e.currentTarget.form?.requestSubmit();
