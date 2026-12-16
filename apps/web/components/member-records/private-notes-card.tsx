@@ -50,16 +50,18 @@ export type PrivateNoteItem = PrivateNoteItemView;
 
 const NUMBER = new Intl.NumberFormat("en-GB");
 
-/** "50 / 2,000", red past the cap. */
-function CharCount({ length }: { length: number }) {
+/** "50 / 2,000", red past the cap. Not a live region: the field it counts
+ * points at it with `aria-describedby`, so it is read on focus, not after
+ * every keystroke. */
+function CharCount({ id, length }: { id: string; length: number }) {
   const over = length > MEMBER_NOTE_MAX;
   return (
     <span
+      id={id}
       className={cn(
         "text-xs tabular-nums",
         over ? "text-destructive" : "text-muted-foreground",
       )}
-      aria-live="polite"
     >
       {NUMBER.format(length)} / {NUMBER.format(MEMBER_NOTE_MAX)}
     </span>
@@ -86,11 +88,14 @@ function AuthorInitials({ name }: { name: string }) {
 function NoteRow({
   slug,
   note,
+  audienceId,
   edit,
   remove,
 }: {
   slug: string;
   note: PrivateNoteItem;
+  /** The card's audience line, which the edit field is described by too. */
+  audienceId: string;
   edit: MemberNoteAction;
   remove: MemberNoteAction;
 }) {
@@ -99,6 +104,7 @@ function NoteRow({
   const [draft, setDraft] = React.useState(note.body);
   const [isPending, startTransition] = React.useTransition();
   const editId = React.useId();
+  const editCountId = React.useId();
 
   function save() {
     startTransition(async () => {
@@ -164,10 +170,11 @@ function NoteRow({
               value={draft}
               maxLength={MEMBER_NOTE_MAX}
               onChange={(e) => setDraft(e.target.value)}
+              aria-describedby={`${editCountId} ${audienceId}`}
               autoFocus
             />
             <div className="flex items-center justify-between gap-2">
-              <CharCount length={draft.length} />
+              <CharCount id={editCountId} length={draft.length} />
               <span className="flex gap-2">
                 <Button
                   variant="ghost"
@@ -382,6 +389,7 @@ export function PrivateNotesCard({
   const [isPending, startTransition] = React.useTransition();
   const fieldId = React.useId();
   const audienceId = React.useId();
+  const countId = React.useId();
 
   function add(e: React.FormEvent) {
     e.preventDefault();
@@ -431,7 +439,7 @@ export function PrivateNotesCard({
             maxLength={MEMBER_NOTE_MAX}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Something the camp's leads should know"
-            aria-describedby={audienceId}
+            aria-describedby={`${audienceId} ${countId}`}
           />
           <p
             id={audienceId}
@@ -441,7 +449,7 @@ export function PrivateNotesCard({
             {MEMBER_NOTES_AUDIENCE_NOTE}
           </p>
           <div className="flex items-center justify-between gap-2">
-            <CharCount length={draft.length} />
+            <CharCount id={countId} length={draft.length} />
             <Button
               type="submit"
               size="sm"
@@ -473,6 +481,7 @@ export function PrivateNotesCard({
                 key={note.id}
                 slug={camp.slug}
                 note={note}
+                audienceId={audienceId}
                 edit={actions.edit}
                 remove={actions.remove}
               />
