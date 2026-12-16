@@ -535,7 +535,10 @@ export function CampLayoutEditor({
       case "pending":
       case "saving":
         return (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-sm font-medium">
+          <span
+            aria-hidden
+            className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-sm font-medium"
+          >
             <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
             Saving…
           </span>
@@ -566,8 +569,10 @@ export function CampLayoutEditor({
             from the palette onto the plot.
           </p>
         </div>
-        <div className="flex flex-col items-end gap-1.5" aria-live="polite">
-          {saveChip}
+        <div className="flex flex-col items-end gap-1.5">
+          {/* Only the chip is live, so an autosave announces "Saved" or "Not
+              saved" and not the version line; "Saving…" is hidden from it. */}
+          <div role="status">{saveChip}</div>
           <p className="text-xs text-muted-foreground">
             Last saved {timeOf(lastSaved.at)}
             {lastSaved.by === null && lastSaved.version !== initial.version
