@@ -253,7 +253,7 @@ export function WithdrawClaimButton({
             type="button"
             variant="ghost"
             size="sm"
-            // The swap unmounts the focused "Withdraw"; land on the safe choice.
+            // The swap unmounts the focused "Withdraw": land on the safe one.
             autoFocus
             onClick={() => setConfirm(false)}
             disabled={pending}
@@ -287,6 +287,17 @@ export interface DecidableClaim {
   decidedAtLabel: string | null;
 }
 
+/** Whose claim a card's button acts on: every card repeats "Approve",
+ * "Reject with a note" and "Mark repaid", so the buttons point here through
+ * aria-describedby. `hidden` keeps it out of the layout and reading order. */
+function ClaimantNote({ id, claim }: { id: string; claim: DecidableClaim }) {
+  return (
+    <span id={id} hidden>
+      {`${claim.claimantName}'s claim`}
+    </span>
+  );
+}
+
 function claimSummary(c: DecidableClaim): string {
   return [c.categoryName, formatRand(c.amountCents), c.description]
     .filter(Boolean)
@@ -309,14 +320,17 @@ export function ApproveClaimButton({
   const [open, setOpen] = React.useState(false);
   const [categoryId, setCategoryId] = React.useState("");
   const { pending, error, setError, run } = useMoneyAction();
+  const noteId = React.useId();
 
   // `categories` holds only the live spending categories.
   if (approvesWithOwnCategory(claim.categoryId, categories)) {
     return (
       <div className="flex flex-col items-start gap-1">
+        <ClaimantNote id={noteId} claim={claim} />
         <Button
           type="button"
           size="sm"
+          aria-describedby={noteId}
           disabled={pending}
           onClick={() =>
             run(
@@ -339,78 +353,81 @@ export function ApproveClaimButton({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setCategoryId("");
-          setError(null);
-        }
-        setOpen(next);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button type="button" size="sm">
-          <CircleCheck className="h-4 w-4" aria-hidden />
-          Approve
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Approve {claim.claimantName}&apos;s claim</DialogTitle>
-          <DialogDescription>{claimSummary(claim)}</DialogDescription>
-        </DialogHeader>
-        <Field
-          label="Which category does it count against?"
-          htmlFor={`approve-${claim.id}-category`}
-        >
-          <Select value={categoryId} onValueChange={setCategoryId}>
-            <SelectTrigger id={`approve-${claim.id}-category`}>
-              <SelectValue placeholder="Pick a category" />
-            </SelectTrigger>
-            <SelectContent>
-              {categories.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <FormError error={error} />
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setOpen(false)}
-            disabled={pending}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={pending || !categoryId}
-            onClick={() =>
-              run(
-                () =>
-                  approveClaimAction({
-                    slug,
-                    claimId: claim.id,
-                    categoryId,
-                  }),
-                {
-                  success: `${claim.claimantName}'s claim is approved.`,
-                  onDone: () => setOpen(false),
-                },
-              )
-            }
-          >
+    <>
+      <ClaimantNote id={noteId} claim={claim} />
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) {
+            setCategoryId("");
+            setError(null);
+          }
+          setOpen(next);
+        }}
+      >
+        <DialogTrigger asChild>
+          <Button type="button" size="sm" aria-describedby={noteId}>
             <CircleCheck className="h-4 w-4" aria-hidden />
-            Approve claim
+            Approve
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Approve {claim.claimantName}&apos;s claim</DialogTitle>
+            <DialogDescription>{claimSummary(claim)}</DialogDescription>
+          </DialogHeader>
+          <Field
+            label="Which category does it count against?"
+            htmlFor={`approve-${claim.id}-category`}
+          >
+            <Select value={categoryId} onValueChange={setCategoryId}>
+              <SelectTrigger id={`approve-${claim.id}-category`}>
+                <SelectValue placeholder="Pick a category" />
+              </SelectTrigger>
+              <SelectContent>
+                {categories.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <FormError error={error} />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={pending || !categoryId}
+              onClick={() =>
+                run(
+                  () =>
+                    approveClaimAction({
+                      slug,
+                      claimId: claim.id,
+                      categoryId,
+                    }),
+                  {
+                    success: `${claim.claimantName}'s claim is approved.`,
+                    onDone: () => setOpen(false),
+                  },
+                )
+              }
+            >
+              <CircleCheck className="h-4 w-4" aria-hidden />
+              Approve claim
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -424,67 +441,79 @@ export function RejectClaimDialog({
   const [open, setOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const { pending, error, setError, run } = useMoneyAction();
+  const noteId = React.useId();
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setNote("");
-          setError(null);
-        }
-        setOpen(next);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm">
-          <X className="h-4 w-4" aria-hidden />
-          Reject with a note
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Reject {claim.claimantName}&apos;s claim</DialogTitle>
-          <DialogDescription>{claimSummary(claim)}</DialogDescription>
-        </DialogHeader>
-        <Field
-          label="Tell them why. They see this note."
-          htmlFor={`reject-${claim.id}-note`}
-        >
-          <Textarea
-            id={`reject-${claim.id}-note`}
-            rows={3}
-            value={note}
-            maxLength={MONEY_NOTE_MAX}
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </Field>
-        <FormError error={error} />
-        <DialogFooter>
+    <>
+      <ClaimantNote id={noteId} claim={claim} />
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) {
+            setNote("");
+            setError(null);
+          }
+          setOpen(next);
+        }}
+      >
+        <DialogTrigger asChild>
           <Button
             type="button"
-            variant="ghost"
-            onClick={() => setOpen(false)}
-            disabled={pending}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={pending}
-            onClick={() =>
-              run(() => rejectClaimAction({ slug, claimId: claim.id, note }), {
-                success: `${claim.claimantName}'s claim is rejected. They get your note.`,
-                onDone: () => setOpen(false),
-              })
-            }
+            variant="outline"
+            size="sm"
+            aria-describedby={noteId}
           >
             <X className="h-4 w-4" aria-hidden />
-            Reject claim
+            Reject with a note
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject {claim.claimantName}&apos;s claim</DialogTitle>
+            <DialogDescription>{claimSummary(claim)}</DialogDescription>
+          </DialogHeader>
+          <Field
+            label="Tell them why. They see this note."
+            htmlFor={`reject-${claim.id}-note`}
+          >
+            <Textarea
+              id={`reject-${claim.id}-note`}
+              rows={3}
+              value={note}
+              maxLength={MONEY_NOTE_MAX}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+          <FormError error={error} />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={pending}
+              onClick={() =>
+                run(
+                  () => rejectClaimAction({ slug, claimId: claim.id, note }),
+                  {
+                    success: `${claim.claimantName}'s claim is rejected. They get your note.`,
+                    onDone: () => setOpen(false),
+                  },
+                )
+              }
+            >
+              <X className="h-4 w-4" aria-hidden />
+              Reject claim
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -498,84 +527,95 @@ export function MarkRepaidDialog({
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState("");
   const { pending, error, setError, run } = useMoneyAction();
+  const noteId = React.useId();
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setDate(todayInSouthAfrica());
-          setError(null);
-        }
-        setOpen(next);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm">
-          <Check className="h-4 w-4" aria-hidden />
-          Mark repaid
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            Mark {claim.claimantName}&apos;s claim repaid
-          </DialogTitle>
-          <DialogDescription>
-            {[
-              claim.categoryName,
-              formatRand(claim.amountCents),
-              claim.decidedAtLabel ? `approved ${claim.decidedAtLabel}` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </DialogDescription>
-        </DialogHeader>
-        <Field label="Repaid on" htmlFor={`repaid-${claim.id}-date`}>
-          <Input
-            id={`repaid-${claim.id}-date`}
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </Field>
-        <RecordsOnlyNote>
-          Pay them back by EFT from the camp&apos;s account first. This only
-          records that it happened; nothing is sent from here.
-        </RecordsOnlyNote>
-        <FormError error={error} />
-        <DialogFooter>
+    <>
+      <ClaimantNote id={noteId} claim={claim} />
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) {
+            setDate(todayInSouthAfrica());
+            setError(null);
+          }
+          setOpen(next);
+        }}
+      >
+        <DialogTrigger asChild>
           <Button
             type="button"
-            variant="ghost"
-            onClick={() => setOpen(false)}
-            disabled={pending}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={pending}
-            onClick={() =>
-              run(
-                () =>
-                  markClaimRepaidAction({
-                    slug,
-                    claimId: claim.id,
-                    repaidOn: date,
-                  }),
-                {
-                  success: `${claim.claimantName}'s claim is marked repaid.`,
-                  onDone: () => setOpen(false),
-                },
-              )
-            }
+            variant="outline"
+            size="sm"
+            aria-describedby={noteId}
           >
             <Check className="h-4 w-4" aria-hidden />
             Mark repaid
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Mark {claim.claimantName}&apos;s claim repaid
+            </DialogTitle>
+            <DialogDescription>
+              {[
+                claim.categoryName,
+                formatRand(claim.amountCents),
+                claim.decidedAtLabel
+                  ? `approved ${claim.decidedAtLabel}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </DialogDescription>
+          </DialogHeader>
+          <Field label="Repaid on" htmlFor={`repaid-${claim.id}-date`}>
+            <Input
+              id={`repaid-${claim.id}-date`}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </Field>
+          <RecordsOnlyNote>
+            Pay them back by EFT from the camp&apos;s account first. This only
+            records that it happened; nothing is sent from here.
+          </RecordsOnlyNote>
+          <FormError error={error} />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                run(
+                  () =>
+                    markClaimRepaidAction({
+                      slug,
+                      claimId: claim.id,
+                      repaidOn: date,
+                    }),
+                  {
+                    success: `${claim.claimantName}'s claim is marked repaid.`,
+                    onDone: () => setOpen(false),
+                  },
+                )
+              }
+            >
+              <Check className="h-4 w-4" aria-hidden />
+              Mark repaid
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
