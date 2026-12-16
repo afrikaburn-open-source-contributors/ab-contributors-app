@@ -242,3 +242,8 @@ export * from "./camp-stats";
 // checks and notices. No money moves (current stance pending Decision 009,
 // proposed). PURE.
 export * from "./camp-budget";
+// Camp layout (docs/specifications/12-camp-layout-editor.md): the edition-scoped palette, who
+// may view and edit, the catalogue check, advisory warnings, the plot
+// summary, carry-forward and snapshot pinning. Geometry is @quagga/geo. PURE.
+export * from "./layout-catalog";
+export * from "./camp-layout";
