@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #116; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `CDB-025`, and the section 4 closing line "Ordinary campers must never be able to view another camper's ... private administrative notes"; partial: `CDB-034` (a name-similarity hint among current members of one project; no merge, nothing else compared), `CDB-038` (a new elevating `member_notes` privilege), `CDB-037` / `SEC-014` (notes encrypted at rest with the existing key), `CDB-040` / `SEC-016` (writes and exports audited; reads are not, and no screen shows these rows), `CDB-042` / `SEC-020` (notes deleted when the member leaves or the account is erased; no time limit while they are kept), `CDB-043` / `SEC-013` (a lead-run access path for POPIA s23 only; no notice to the member, no consent record). `CDB-037` to `CDB-043` are written for "sensitive identity information"; a note is not identity information, but the same controls are applied to it |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
