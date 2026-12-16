@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #113; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `COMM-011`; partial: `COMM-010` (a meeting carries an https call link for its audience, opened from the meeting page, not "from the directory"); touches `COMM-012` (in-app notices when a meeting is scheduled, moved or cancelled; Spec 02 owns `COMM-012`) and `SHIFT-019` (the calendar also lists the viewer's own shifts; Spec 05 owns `SHIFT-019`) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |

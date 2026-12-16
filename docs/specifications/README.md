@@ -52,4 +52,4 @@ remain under [`../technical-spec/`](../technical-spec/README.md).
 | [`10-camp-statistics.md`](10-camp-statistics.md) | `approved` | `STATS-011/017/018/019/022–027/030/031` | Spec 09 |
 | [`11-camp-budget-dues-and-claims.md`](11-camp-budget-dues-and-claims.md) | `approved` | `BUDGET-003–009/011–013/015–018/021/052/054/057/058/060–062`, `PAY-010–012/018–020` (records) | Spec 10 |
 | [`12-camp-layout-editor.md`](12-camp-layout-editor.md) | `approved` (held for Decision 011) | `CORE-008`, `LAYOUT-001–039/043`, `TENT-001–003/005–010/013/014/016–027/029`, `REG-012`, `PREVYR-005` | Spec 11 |
-| [`13-camp-meetings-and-calendar.md`](13-camp-meetings-and-calendar.md) | `in review` | `COMM-011`; partial `COMM-010` | Spec 12 |
+| [`13-camp-meetings-and-calendar.md`](13-camp-meetings-and-calendar.md) | `approved` | `COMM-011`; partial `COMM-010` | Spec 12 |
