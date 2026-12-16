@@ -39,6 +39,7 @@ import {
   signUpBurner,
   submitRegistration,
 } from "../../personas/factories";
+import { TIMEOUTS } from "../../lib/env";
 import { openRegistrationInConsole } from "../camp-lead/support";
 import {
   elevateVisibleRow,
@@ -57,6 +58,11 @@ function departmentName(): string {
 }
 
 test.describe("system manager · what a department owns is what its roles reach", () => {
+  // Waiting for the lock in beforeEach counts against each test's own timeout,
+  // and a waiter may sit through another test and its restore before its own
+  // turn starts. Double the budget so queueing alone cannot time a test out.
+  test.describe.configure({ timeout: TIMEOUTS.test * 2 });
+
   // What the permanent departments owned before this test, and the god page
   // that reads and restores it (a page of its own: see support.ts).
   let ownedBefore: DepartmentDomainSnapshot | null = null;
