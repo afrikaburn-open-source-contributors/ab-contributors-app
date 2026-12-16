@@ -347,13 +347,29 @@ describe("reporting team messages", () => {
     expect(dbMock.writesTo(schema.messageReports)).toHaveLength(0);
   });
 
+  it("refuses a reporter removed between the check and the lock", async () => {
+    queueSeated({ role: MEMBER, isLead: false });
+    dbMock.queue([message("m1")], /* blocks */ []);
+    // Inside the transaction: removed meanwhile, so no seat any more.
+    queueUnseatedLocked(MEMBER);
+    const result = await store.reportTeamMessages({
+      ...at(ALICE),
+      messageIds: ["m1"],
+      reason: null,
+    });
+    expect(result.ok).toBe(false);
+    expect(dbMock.writesTo(schema.messageReports)).toHaveLength(0);
+  });
+
   it("copies visible messages and names their sender as the reported person", async () => {
     queueSeated({ role: MEMBER, isLead: false });
     dbMock.queue(
       [message("m1"), message("m2", { senderId: ALICE })],
       /* blocks */ [],
-      /* report insert */ [{ id: "r1" }],
     );
+    // Inside the transaction: the seat is re-checked under the lock.
+    queueSeatedLocked({ role: MEMBER, isLead: false });
+    dbMock.queue(/* report insert */ [{ id: "r1" }]);
     const result = await store.reportTeamMessages({
       ...at(ALICE),
       messageIds: ["m1", "m2"],

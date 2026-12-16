@@ -1862,6 +1862,16 @@ export async function reportTeamMessages(input: {
     input.reason?.trim().slice(0, REPORT_REASON_MAX_LENGTH) || null;
   const conversationId = facts.conversationId;
   const reportId = await withTransaction(async (tx) => {
+    // Re-checked under the seat lock, as a post is: someone taken off the
+    // team at the same moment files nothing.
+    const held = await loadTeamChatFacts(tx, input, true);
+    if (
+      !held ||
+      held.conversationId !== conversationId ||
+      !canReadTeamChat(held.access)
+    ) {
+      return null;
+    }
     const [report] = await tx
       .insert(schema.messageReports)
       .values({
@@ -1890,5 +1900,6 @@ export async function reportTeamMessages(input: {
     );
     return report.id;
   });
+  if (!reportId) return { ok: false, error: TEAM_CHAT_NOT_FOUND };
   return { ok: true, reportId };
 }
