@@ -1,12 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@quagga/db";
 import { MembershipRole, NotificationKind } from "@quagga/types";
-import {
-  boundStrings,
-  dbMock,
-  nullChecksOn,
-  uniqueViolation,
-} from "@/test/db-mock";
+import { boundStrings, dbMock, nullChecksOn } from "@/test/db-mock";
 
 // Camp shifts (epic #57) — the store's WRITES. What these pin is the decision
 // (who is refused, and that a refusal writes nothing), that the facts come
@@ -19,7 +14,6 @@ import {
 vi.mock("../db", async () => (await import("@/test/db-mock")).dbModuleMock());
 
 const {
-  addShiftTeam,
   assignToShift,
   createShifts,
   deleteShift,
@@ -30,8 +24,6 @@ const {
   listShiftTeams,
   loadShiftBoard,
   offerShift,
-  removeShiftTeam,
-  renameShiftTeam,
   respondToHandOn,
   signUpForShift,
   takeOfferedShift,
@@ -158,7 +150,10 @@ function shiftInserts() {
 function notices(): { userId: string; kind: string; title: string }[] {
   return dbMock
     .writesTo(schema.notifications)
-    .flatMap((q) => q.arg("values") as { userId: string; kind: string; title: string }[]);
+    .flatMap(
+      (q) =>
+        q.arg("values") as { userId: string; kind: string; title: string }[],
+    );
 }
 
 beforeEach(() => dbMock.reset());
@@ -276,9 +271,11 @@ describe("assignToShift", () => {
 
   it("lets a lead assign, audits it, and tells the member after commit", async () => {
     queueLocked({ actor: ALICE, parties: [ALICE, LERATO] });
-    dbMock.queue(/* insert */ [], /* audit */ [], [
-      { name: "Camp 404", slug: "camp-404" },
-    ]);
+    dbMock.queue(
+      /* insert */ [],
+      /* audit */ [],
+      [{ name: "Camp 404", slug: "camp-404" }],
+    );
     expect(
       await assignToShift({
         actorUserId: ALICE,
@@ -442,7 +439,8 @@ describe("hand to someone", () => {
     expect(notices()).toEqual([
       expect.objectContaining({
         userId: LERATO,
-        title: "jabu wants to hand you Kitchen · lunch on Thu 29 Apr, 12:00–15:00",
+        title:
+          "jabu wants to hand you Kitchen · lunch on Thu 29 Apr, 12:00–15:00",
       }),
     ]);
   });
@@ -452,7 +450,11 @@ describe("hand to someone", () => {
       actor: REN,
       assignments: [assignment(JABU, { handoverTo: M[LERATO] })],
     });
-    const result = await respondToHandOn({ userId: REN, accept: true, ...base });
+    const result = await respondToHandOn({
+      userId: REN,
+      accept: true,
+      ...base,
+    });
     expect(result).toEqual({
       ok: false,
       error: "That request was withdrawn or already answered.",
@@ -481,9 +483,12 @@ describe("hand to someone", () => {
     expect(sent.find((n) => n.userId === JABU)!.title).toBe(
       "lerato accepted your Kitchen · lunch on Thu 29 Apr — it's theirs now",
     );
-    expect(sent.filter((n) => n.title.includes("changed hands")).map((n) => n.userId).sort()).toEqual(
-      [ALICE, REN].sort(),
-    );
+    expect(
+      sent
+        .filter((n) => n.title.includes("changed hands"))
+        .map((n) => n.userId)
+        .sort(),
+    ).toEqual([ALICE, REN].sort());
   });
 
   it("declining clears the request and tells the holder it's still theirs", async () => {
@@ -500,7 +505,8 @@ describe("hand to someone", () => {
     expect(notices()).toEqual([
       expect.objectContaining({
         userId: JABU,
-        title: "lerato declined Kitchen · lunch on Thu 29 Apr — it's still yours",
+        title:
+          "lerato declined Kitchen · lunch on Thu 29 Apr — it's still yours",
       }),
     ]);
   });
@@ -529,9 +535,11 @@ describe("lead edits", () => {
       actor: ALICE,
       assignments: [assignment(JABU), assignment(ALICE)],
     });
-    dbMock.queue(/* update */ [], /* audit */ [], [
-      { name: "Camp 404", slug: "camp-404" },
-    ]);
+    dbMock.queue(
+      /* update */ [],
+      /* audit */ [],
+      [{ name: "Camp 404", slug: "camp-404" }],
+    );
     expect(
       await updateShift({
         actorUserId: ALICE,
@@ -558,6 +566,40 @@ describe("lead edits", () => {
       fields: { ...fields, name: "Kitchen · brunch" },
     });
     expect(notices()).toHaveLength(0);
+  });
+
+  it("refuses moving a shift onto an archived team", async () => {
+    queueLocked({ actor: ALICE, assignments: [] });
+    dbMock.queue([{ id: SOUND, archivedAt: new Date("2027-04-01T00:00:00Z") }]);
+    const result = await updateShift({
+      actorUserId: ALICE,
+      groupId: CAMP,
+      edition,
+      fields: { ...fields, teamId: SOUND },
+    });
+    expect(result.ok).toBe(false);
+    expect(dbMock.writesTo(schema.shifts)).toHaveLength(0);
+  });
+
+  it("keeps a shift on the archived team it is already on through an edit", async () => {
+    queueLocked({
+      actor: ALICE,
+      shift: shiftRow({ teamId: SOUND, teamName: "Sound" }),
+      assignments: [],
+    });
+    dbMock.queue(
+      [{ id: SOUND, archivedAt: new Date("2027-04-01T00:00:00Z") }],
+      /* update */ [],
+      /* audit */ [],
+    );
+    const result = await updateShift({
+      actorUserId: ALICE,
+      groupId: CAMP,
+      edition,
+      fields: { ...fields, teamId: SOUND, name: "Sound · check" },
+    });
+    expect(result).toEqual({ ok: true });
+    expect(dbMock.writesTo(schema.shifts)).toHaveLength(1);
   });
 
   it("refuses shrinking a shift below the people already on it", async () => {
@@ -649,7 +691,8 @@ describe("M1/M2 — every party's membership is locked before the shift", () => 
   const writes: [string, () => Promise<unknown>, () => void, string[]][] = [
     [
       "assignToShift (the lead AND the member put on)",
-      () => assignToShift({ actorUserId: ALICE, membershipId: M[LERATO], ...base }),
+      () =>
+        assignToShift({ actorUserId: ALICE, membershipId: M[LERATO], ...base }),
       () => queueLocked({ actor: ALICE, parties: [ALICE, LERATO] }),
       [ALICE, M[LERATO]],
     ],
@@ -682,7 +725,8 @@ describe("M1/M2 — every party's membership is locked before the shift", () => 
     ],
     [
       "takeOfferedShift",
-      () => takeOfferedShift({ userId: LERATO, assignmentId: "a-jabu", ...base }),
+      () =>
+        takeOfferedShift({ userId: LERATO, assignmentId: "a-jabu", ...base }),
       () => queueLocked({ actor: LERATO, assignments: offered() }),
       [LERATO],
     ],
@@ -804,7 +848,10 @@ describe("cross-camp ids answer like ids that do not exist", () => {
       edition,
       fields,
     });
-    expect(result).toEqual({ ok: false, error: "That team doesn't exist any more." });
+    expect(result).toEqual({
+      ok: false,
+      error: "That team doesn't exist any more.",
+    });
     expect(dbMock.writesTo(schema.shifts)).toHaveLength(0);
     const lookup = dbMock.queriesTouching(schema.shiftTeams)[0]!;
     expect(boundStrings(lookup)).toEqual(
@@ -829,46 +876,6 @@ describe("cross-camp ids answer like ids that do not exist", () => {
     expect(boundStrings(lookup)).toEqual(expect.arrayContaining([SOUND, CAMP]));
   });
 
-  it("renaming another camp's team changes nothing", async () => {
-    dbMock.queue([actorRow(ALICE)], /* no row in this camp */ []);
-    const result = await renameShiftTeam({
-      actorUserId: ALICE,
-      groupId: CAMP,
-      teamId: fields.teamId,
-      name: "Sound",
-    });
-    expect(result).toEqual({ ok: false, error: "That team doesn't exist any more." });
-    const [update] = dbMock.writesTo(schema.shiftTeams);
-    expect(boundStrings(update!)).toEqual(
-      expect.arrayContaining([fields.teamId, CAMP]),
-    );
-  });
-
-  it("removing another camp's team deletes nothing", async () => {
-    dbMock.queue([actorRow(ALICE)], /* no row in this camp */ []);
-    const result = await removeShiftTeam({
-      actorUserId: ALICE,
-      groupId: CAMP,
-      teamId: fields.teamId,
-    });
-    expect(result).toEqual({ ok: false, error: "That team doesn't exist any more." });
-    const [del] = dbMock.writesTo(schema.shiftTeams);
-    expect(boundStrings(del!)).toEqual(
-      expect.arrayContaining([fields.teamId, CAMP]),
-    );
-  });
-
-  it("a team is added to the caller's own camp, never one named in the request", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: CAMP }], [{ n: 0 }], [{ id: "t-new" }]);
-    expect(
-      await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" }),
-    ).toEqual({ ok: true, id: "t-new" });
-    const insert = dbMock
-      .writesTo(schema.shiftTeams)
-      .find((q) => q.kind === "insert")!;
-    expect(insert.arg("values")).toMatchObject({ groupId: CAMP });
-  });
-
   it("assigning onto another camp's shift: the scoped shift lock finds nothing", async () => {
     queueLocked({ actor: ALICE, parties: [ALICE, LERATO], shift: null });
     const result = await assignToShift({
@@ -887,9 +894,21 @@ describe("cross-camp ids answer like ids that do not exist", () => {
 describe("getShiftTileSummary — the camp page tile", () => {
   const rows = [
     // open-mode: 1 of 3 filled → 2 open
-    { date: "2027-04-28", capacity: 3, signupMode: OPEN, teamName: "Kitchen", filled: 1 },
+    {
+      date: "2027-04-28",
+      capacity: 3,
+      signupMode: OPEN,
+      teamName: "Kitchen",
+      filled: 1,
+    },
     // lead-only: 0 of 2 filled → 2 gaps a member cannot sign up for
-    { date: "2027-04-29", capacity: 2, signupMode: ASSIGN, teamName: "Sound", filled: 0 },
+    {
+      date: "2027-04-29",
+      capacity: 2,
+      signupMode: ASSIGN,
+      teamName: "Sound",
+      filled: 0,
+    },
   ];
 
   it("a member's count is only spots they could sign up for", async () => {
@@ -1003,6 +1022,15 @@ describe("loadShiftBoard — what the Shifts pages render", () => {
     expect(await listShiftTeams(CAMP)).toEqual([{ id: TEAM, name: "Sound" }]);
     expect(boundStrings(dbMock.queries[0]!)).toContain(CAMP);
   });
+
+  it("listShiftTeams leaves archived teams off the list (pickers, filters)", async () => {
+    dbMock.queue([]);
+    await listShiftTeams(CAMP);
+    expect(dbMock.queries).toHaveLength(1);
+    expect(
+      nullChecksOn(dbMock.queries[0]!, schema.shiftTeams.archivedAt),
+    ).toEqual(["is null"]);
+  });
 });
 
 describe("ensureStarterTeams — seeded once per camp", () => {
@@ -1072,10 +1100,18 @@ describe("createShifts", () => {
       /* inserted */ [{ id: "s1" }, { id: "s2" }],
     );
     expect(
-      await createShifts({ actorUserId: ALICE, groupId: CAMP, edition: burn, fields }),
+      await createShifts({
+        actorUserId: ALICE,
+        groupId: CAMP,
+        edition: burn,
+        fields,
+      }),
     ).toEqual({ ok: true, created: 2 });
     const [insert] = dbMock.writesTo(schema.shifts);
-    const rows = insert!.arg("values") as { shiftDate: string; groupId: string }[];
+    const rows = insert!.arg("values") as {
+      shiftDate: string;
+      groupId: string;
+    }[];
     expect(rows.map((r) => r.shiftDate)).toEqual(["2027-04-29", "2027-04-30"]);
     expect(rows.every((r) => r.groupId === CAMP)).toBe(true);
     const [audit] = dbMock.writesTo(schema.auditEvents);
@@ -1092,8 +1128,35 @@ describe("createShifts", () => {
       edition: burn,
       fields: { ...fields, dates: ["2027-06-01"] },
     });
-    expect(result).toEqual({ ok: false, error: "Pick at least one day of the burn." });
+    expect(result).toEqual({
+      ok: false,
+      error: "Pick at least one day of the burn.",
+    });
     expect(dbMock.queries).toHaveLength(0);
+  });
+
+  it("refuses an archived team, and writes nothing", async () => {
+    dbMock.queue(
+      [actorRow(ALICE)],
+      /* this camp's, but archived */ [
+        { id: TEAM, archivedAt: new Date("2027-04-01T00:00:00Z") },
+      ],
+      // What the rest of a create would read, so only the archive check
+      // can refuse it.
+      /* role is this camp's */ [{ id: SOUND }],
+      /* inserted */ [{ id: "s1" }, { id: "s2" }],
+    );
+    const result = await createShifts({
+      actorUserId: ALICE,
+      groupId: CAMP,
+      edition: burn,
+      fields,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: "That team doesn't exist any more.",
+    });
+    expect(dbMock.writesTo(schema.shifts)).toHaveLength(0);
   });
 
   it("refuses a plain member, and writes nothing", async () => {
@@ -1158,7 +1221,10 @@ describe("updateShift — refusals after the lock", () => {
       edition: burn,
       fields,
     });
-    expect(result).toEqual({ ok: false, error: "That team doesn't exist any more." });
+    expect(result).toEqual({
+      ok: false,
+      error: "That team doesn't exist any more.",
+    });
     expect(dbMock.writesTo(schema.shifts)).toHaveLength(0);
   });
 
@@ -1223,10 +1289,12 @@ describe("deleteShift", () => {
     const [del] = dbMock.writesTo(schema.shifts);
     expect(del!.kind).toBe("delete");
     expect(boundStrings(del!)).toEqual(expect.arrayContaining([SHIFT, CAMP]));
-    expect(dbMock.writesTo(schema.auditEvents)[0]!.arg("values")).toMatchObject({
-      action: "camp.shift.delete",
-      meta: { shiftId: SHIFT },
-    });
+    expect(dbMock.writesTo(schema.auditEvents)[0]!.arg("values")).toMatchObject(
+      {
+        action: "camp.shift.delete",
+        meta: { shiftId: SHIFT },
+      },
+    );
     expect(notices().map((n) => n.userId)).toEqual([JABU]);
   });
 
@@ -1240,7 +1308,13 @@ describe("deleteShift", () => {
   });
 
   it("the lock found the row but the shift is not in this edition's list: missing", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: SHIFT }], [actorRow(ALICE)], [], /* no shifts */ []);
+    dbMock.queue(
+      [actorRow(ALICE)],
+      [{ id: SHIFT }],
+      [actorRow(ALICE)],
+      [],
+      /* no shifts */ [],
+    );
     expect(await deleteShift(input)).toEqual({
       ok: false,
       error: "That shift doesn't exist.",
@@ -1279,7 +1353,8 @@ describe("unassignFromShift", () => {
     queueLocked({ actor: ALICE, assignments: [assignment(JABU)] });
     expect(await unassignFromShift(input("a-lerato"))).toEqual({
       ok: false,
-      error: "That shift changed while you were looking — refresh and try again.",
+      error:
+        "That shift changed while you were looking — refresh and try again.",
     });
     expect(dbMock.writesTo(schema.shiftAssignments)).toHaveLength(0);
     expect(dbMock.writesTo(schema.auditEvents)).toHaveLength(0);
@@ -1292,13 +1367,17 @@ describe("unassignFromShift", () => {
     const [del] = dbMock.writesTo(schema.shiftAssignments);
     expect(del!.kind).toBe("delete");
     expect(del!.tx).toBe(true);
-    expect(boundStrings(del!)).toEqual(expect.arrayContaining(["a-jabu", SHIFT]));
-    expect(dbMock.writesTo(schema.auditEvents)[0]!.arg("values")).toMatchObject({
-      actorId: ALICE,
-      action: "camp.shift.unassign",
-      subject: JABU,
-      meta: { membershipId: M[JABU] },
-    });
+    expect(boundStrings(del!)).toEqual(
+      expect.arrayContaining(["a-jabu", SHIFT]),
+    );
+    expect(dbMock.writesTo(schema.auditEvents)[0]!.arg("values")).toMatchObject(
+      {
+        actorId: ALICE,
+        action: "camp.shift.unassign",
+        subject: JABU,
+        meta: { membershipId: M[JABU] },
+      },
+    );
     expect(notices()).toEqual([
       expect.objectContaining({ userId: JABU, kind: SHIFT_KIND }),
     ]);
@@ -1348,11 +1427,16 @@ describe("leave, offer and withdraw — the holder's own spot", () => {
   }
 
   it("leaveShift deletes only the caller's own row, and tells nobody", async () => {
-    queueLocked({ actor: JABU, assignments: [assignment(LERATO), assignment(JABU)] });
+    queueLocked({
+      actor: JABU,
+      assignments: [assignment(LERATO), assignment(JABU)],
+    });
     expect(await leaveShift(input(JABU))).toEqual({ ok: true });
     const [del] = dbMock.writesTo(schema.shiftAssignments);
     expect(del!.kind).toBe("delete");
-    expect(boundStrings(del!)).toEqual(expect.arrayContaining(["a-jabu", M[JABU]]));
+    expect(boundStrings(del!)).toEqual(
+      expect.arrayContaining(["a-jabu", M[JABU]]),
+    );
     expect(boundStrings(del!)).not.toContain("a-lerato");
     expect(notices()).toHaveLength(0);
   });
@@ -1364,10 +1448,15 @@ describe("leave, offer and withdraw — the holder's own spot", () => {
     });
     expect(await offerShift(input(JABU))).toEqual({ ok: true });
     const [update] = dbMock.writesTo(schema.shiftAssignments);
-    const set = update!.arg("set") as { offeredAt: unknown; handoverToMembershipId: unknown };
+    const set = update!.arg("set") as {
+      offeredAt: unknown;
+      handoverToMembershipId: unknown;
+    };
     expect(set.offeredAt).toBeInstanceOf(Date);
     expect(set.handoverToMembershipId).toBeNull();
-    expect(boundStrings(update!)).toEqual(expect.arrayContaining(["a-jabu", M[JABU]]));
+    expect(boundStrings(update!)).toEqual(
+      expect.arrayContaining(["a-jabu", M[JABU]]),
+    );
   });
 
   it("withdrawHandOn clears both the offer and the request on the caller's own row", async () => {
@@ -1381,7 +1470,9 @@ describe("leave, offer and withdraw — the holder's own spot", () => {
       offeredAt: null,
       handoverToMembershipId: null,
     });
-    expect(boundStrings(update!)).toEqual(expect.arrayContaining(["a-jabu", M[JABU]]));
+    expect(boundStrings(update!)).toEqual(
+      expect.arrayContaining(["a-jabu", M[JABU]]),
+    );
   });
 });
 
@@ -1434,7 +1525,9 @@ describe("signUpForShift — the remaining refusals", () => {
       otherShifts: [{ ...overlapping, startMinute: 900 }],
       assignments: [onOther(LERATO)],
     });
-    expect(await signUpForShift({ userId: LERATO, ...base })).toEqual({ ok: true });
+    expect(await signUpForShift({ userId: LERATO, ...base })).toEqual({
+      ok: true,
+    });
     expect(shiftInserts()).toHaveLength(1);
   });
 
@@ -1457,7 +1550,10 @@ describe("takeOfferedShift — the remaining refusals", () => {
 
   it("a shift that is not this camp's answers as missing", async () => {
     queueLocked({ actor: LERATO, shift: null });
-    expect(await take(LERATO)).toEqual({ ok: false, error: "That shift doesn't exist." });
+    expect(await take(LERATO)).toEqual({
+      ok: false,
+      error: "That shift doesn't exist.",
+    });
   });
 
   it("refuses a caller with no active membership", async () => {
@@ -1470,7 +1566,10 @@ describe("takeOfferedShift — the remaining refusals", () => {
   });
 
   it("someone already on the shift cannot take a second spot on it", async () => {
-    queueLocked({ actor: LERATO, assignments: [offeredBy(JABU), assignment(LERATO)] });
+    queueLocked({
+      actor: LERATO,
+      assignments: [offeredBy(JABU), assignment(LERATO)],
+    });
     expect(await take(LERATO)).toEqual({
       ok: false,
       error: "You're already on that shift.",
@@ -1639,124 +1738,10 @@ describe("respondToHandOn — the remaining refusals", () => {
     dbMock.queue([CAMP_ROW], /* CAS matched nothing */ []);
     expect(await respond(true)).toEqual({
       ok: false,
-      error: "That shift changed while you were looking — refresh and try again.",
+      error:
+        "That shift changed while you were looking — refresh and try again.",
     });
     expect(notices()).toHaveLength(0);
-  });
-});
-
-describe("shift teams — lead only, one name per camp", () => {
-  it("addShiftTeam refuses a plain member", async () => {
-    dbMock.queue([actorRow(JABU)]);
-    expect(
-      await addShiftTeam({ actorUserId: JABU, groupId: CAMP, name: "Sound" }),
-    ).toEqual({ ok: false, error: "Only the camp's leads can change shifts." });
-    expect(dbMock.writesTo(schema.shiftTeams)).toHaveLength(0);
-  });
-
-  it("addShiftTeam refuses a camp at the team limit", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: CAMP }], [{ n: 30 }]);
-    expect(
-      await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" }),
-    ).toEqual({ ok: false, error: "A camp can have up to 30 teams." });
-    expect(dbMock.writesTo(schema.shiftTeams)).toHaveLength(0);
-  });
-
-  it("addShiftTeam locks the camp row FOR UPDATE before counting, so two leads cannot both pass the cap", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: CAMP }], [{ n: 29 }], [{ id: "t-new" }]);
-    await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" });
-    // queries[0] is the actor lock; [1] must be the camp row, locked, and it
-    // must come BEFORE the count that the cap check reads.
-    const lock = dbMock.queries[1]!;
-    expect(lock.arg("for")).toBe("update");
-    expect(boundStrings(lock)).toEqual(expect.arrayContaining([CAMP]));
-    expect(dbMock.queries[2]!.called("for")).toBe(false);
-  });
-
-  it("addShiftTeam sorts the new team last and marks the camp's list as edited", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: CAMP }], [{ n: 3 }], [{ id: "t-new" }]);
-    expect(
-      await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "  Sound " }),
-    ).toEqual({ ok: true, id: "t-new" });
-    const insert = dbMock.writesTo(schema.shiftTeams)[0]!;
-    expect(insert.arg("values")).toMatchObject({ sort: 3, nameNormalized: "sound" });
-    const [seeded] = dbMock.writesTo(schema.groups);
-    expect(nullChecksOn(seeded!, schema.groups.shiftTeamsSeededAt)).toEqual([
-      "is null",
-    ]);
-  });
-
-  it("addShiftTeam maps a duplicate name — even one wrapped as a cause — to a message", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: CAMP }], [{ n: 0 }], uniqueViolation("shift_teams_name_idx"));
-    expect(
-      await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" }),
-    ).toEqual({ ok: false, error: "The camp already has a team with that name." });
-
-    dbMock.reset();
-    const wrapped = new Error("Failed query", {
-      cause: uniqueViolation("shift_teams_name_idx"),
-    });
-    dbMock.queue([actorRow(ALICE)], [{ n: 0 }], wrapped);
-    expect(
-      await addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" }),
-    ).toEqual({ ok: false, error: "The camp already has a team with that name." });
-  });
-
-  it("addShiftTeam rethrows anything that is not a duplicate", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ n: 0 }], new Error("connection reset"));
-    await expect(
-      addShiftTeam({ actorUserId: ALICE, groupId: CAMP, name: "Sound" }),
-    ).rejects.toThrow("connection reset");
-  });
-
-  it("renameShiftTeam refuses a plain member, and updates nothing", async () => {
-    dbMock.queue([actorRow(JABU)]);
-    expect(
-      await renameShiftTeam({ actorUserId: JABU, groupId: CAMP, teamId: TEAM, name: "Sound" }),
-    ).toEqual({ ok: false, error: "Only the camp's leads can change shifts." });
-    expect(dbMock.writesTo(schema.shiftTeams)).toHaveLength(0);
-  });
-
-  it("renameShiftTeam renames this camp's team, normalising the name", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: TEAM }]);
-    expect(
-      await renameShiftTeam({ actorUserId: ALICE, groupId: CAMP, teamId: TEAM, name: "Tea Bar" }),
-    ).toEqual({ ok: true });
-    expect(dbMock.writesTo(schema.shiftTeams)[0]!.arg("set")).toEqual({
-      name: "Tea Bar",
-      nameNormalized: "tea bar",
-    });
-  });
-
-  it("renameShiftTeam maps a duplicate name to a message, and rethrows anything else", async () => {
-    dbMock.queue([actorRow(ALICE)], uniqueViolation());
-    expect(
-      await renameShiftTeam({ actorUserId: ALICE, groupId: CAMP, teamId: TEAM, name: "Sound" }),
-    ).toEqual({ ok: false, error: "The camp already has a team with that name." });
-
-    dbMock.reset();
-    dbMock.queue([actorRow(ALICE)], new Error("connection reset"));
-    await expect(
-      renameShiftTeam({ actorUserId: ALICE, groupId: CAMP, teamId: TEAM, name: "Sound" }),
-    ).rejects.toThrow("connection reset");
-  });
-
-  it("removeShiftTeam refuses a plain member, and deletes nothing", async () => {
-    dbMock.queue([actorRow(JABU)]);
-    expect(
-      await removeShiftTeam({ actorUserId: JABU, groupId: CAMP, teamId: TEAM }),
-    ).toEqual({ ok: false, error: "Only the camp's leads can change shifts." });
-    expect(dbMock.writesTo(schema.shiftTeams)).toHaveLength(0);
-  });
-
-  it("removeShiftTeam removes this camp's team", async () => {
-    dbMock.queue([actorRow(ALICE)], [{ id: TEAM }]);
-    expect(
-      await removeShiftTeam({ actorUserId: ALICE, groupId: CAMP, teamId: TEAM }),
-    ).toEqual({ ok: true });
-    expect(boundStrings(dbMock.writesTo(schema.shiftTeams)[0]!)).toEqual(
-      expect.arrayContaining([TEAM, CAMP]),
-    );
   });
 });
 
@@ -1767,7 +1752,10 @@ describe("respondToHandOn — accepting a shift you are already on", () => {
     // message is to HER, not about a third person.
     queueLocked({
       actor: LERATO,
-      assignments: [assignment(JABU, { handoverTo: M[LERATO] }), assignment(LERATO)],
+      assignments: [
+        assignment(JABU, { handoverTo: M[LERATO] }),
+        assignment(LERATO),
+      ],
     });
     dbMock.queue([CAMP_ROW]);
     expect(

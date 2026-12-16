@@ -32,6 +32,9 @@ export const NotificationKind = z.enum([
   // Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md): a meeting scheduled, moved or
   // cancelled, to the people it is for. In-app only.
   "meeting",
+  // Camp teams (docs/specifications/14-camp-teams-and-team-chat.md): "You were added to {team}" when a
+  // lead adds you. In-app only.
+  "team",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
