@@ -113,12 +113,14 @@ async function registrationIdFor(
   return row?.id ?? null;
 }
 
-/** The wrangler holding this camp for this edition, or null. */
+/** The wrangler holding this camp for this edition, or null. Inside a write,
+ * pass the transaction so the read does not take a second connection. */
 export async function findCampWrangler(
   groupId: string,
   editionId: string,
+  handle: Tx | ReturnType<typeof db> = db(),
 ): Promise<{ userId: string; name: string } | null> {
-  const [row] = await db()
+  const [row] = await handle
     .select({
       userId: schema.wranglerAssignments.wranglerUserId,
       username: schema.users.username,
@@ -365,7 +367,7 @@ export async function saveGasFuelRecord(
         .where(eq(schema.campGasFuelRecords.registrationId, ctx.registrationId))
         .limit(1)
         .for("update");
-      const wrangler = await findCampWrangler(ctx.camp.id, edition.id);
+      const wrangler = await findCampWrangler(ctx.camp.id, edition.id, tx);
       const decision = decideFuelDepotNotice({
         isDraft: false,
         advice,
