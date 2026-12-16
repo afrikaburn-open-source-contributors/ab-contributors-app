@@ -242,6 +242,10 @@ the tracking logic is built and dormant, not active.
 
 **Requirement IDs:** 🚧 WAP-001 · ❌ WAP-002–WAP-017 _(Requirements §9)_
 
+_Spec 09 (in review) ports named pass lists, org review and an approved-list
+CSV. Its own Requirements table lists which `WAP-*` IDs it meets fully or in
+part; this section is updated to match when Spec 09 is approved._
+
 See [`06-registration-and-review.md`](06-registration-and-review.md) and
 [`09-exports-and-scheduled-jobs.md`](09-exports-and-scheduled-jobs.md).
 WAP-009 (export allocation lists): the placement CSV export carries a
