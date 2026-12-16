@@ -107,15 +107,20 @@ export function WhoCame({
           <ul className="flex flex-col">
             {shown.map((p) => {
               const checked = came.has(p.userId);
+              // While a tick saves the box is aria-disabled, not disabled, so
+              // keyboard focus stays on it; changes are ignored until it lands.
+              const saving = busy.has(p.userId);
               return (
                 <li key={p.userId}>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[[aria-disabled=true]]:opacity-60">
                     <Checkbox
                       checked={checked}
-                      disabled={busy.has(p.userId) || (cancelled && !checked)}
-                      onChange={(e) =>
-                        void toggle(p.userId, e.currentTarget.checked)
-                      }
+                      disabled={cancelled && !checked}
+                      aria-disabled={saving || undefined}
+                      onChange={(e) => {
+                        if (saving) return;
+                        void toggle(p.userId, e.currentTarget.checked);
+                      }}
                     />
                     {p.name}
                   </label>
