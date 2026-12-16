@@ -110,12 +110,16 @@ export function MeetingForm({
   );
   const [agendaMd, setAgendaMd] = React.useState(initial?.agendaMd ?? "");
   const [error, setError] = React.useState<string | null>(null);
+  // The link is checked once the person leaves the field (or submits), not on
+  // every keystroke; once it is valid the message clears as they type.
+  const [linkChecked, setLinkChecked] = React.useState(false);
 
   const start = parseClock(startText);
   const linkError =
     videoLink.trim() && !looksHttps(videoLink)
       ? "Use a link that starts with https:// — plain http and other kinds of link aren't allowed."
       : null;
+  const shownLinkError = linkChecked ? linkError : null;
   const reach = meetingReach(members, { mode, roleIds }, baselineRoleId);
   const durations = [
     ...new Set([
@@ -144,6 +148,7 @@ export function MeetingForm({
       return;
     }
     if (linkError) {
+      setLinkChecked(true);
       setError(linkError);
       return;
     }
@@ -164,13 +169,17 @@ export function MeetingForm({
       agendaMd,
     };
     startTransition(async () => {
+      const failed = {
+        ok: false as const,
+        error: "Couldn't save the meeting. Check your connection and try again.",
+      };
       const result = initial
         ? await updateMeetingAction({
             ...fields,
             id: initial.id,
             expectedVersion: initial.version,
-          })
-        : await createMeetingAction(fields);
+          }).catch(() => failed)
+        : await createMeetingAction(fields).catch(() => failed);
       if (!result.ok) {
         setError(result.error);
         toast.error(result.error);
@@ -203,6 +212,8 @@ export function MeetingForm({
           >
             <Input
               id="meeting-title"
+              required
+              aria-describedby="meeting-title-help"
               value={title}
               maxLength={MEETING_TITLE_MAX}
               onChange={(e) => setTitle(e.target.value)}
@@ -221,6 +232,7 @@ export function MeetingForm({
                 <Input
                   id="meeting-date"
                   type="date"
+                  required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                 />
@@ -229,6 +241,7 @@ export function MeetingForm({
                 <Input
                   id="meeting-start"
                   type="text"
+                  required
                   inputMode="numeric"
                   placeholder="HH:MM"
                   pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
@@ -278,6 +291,7 @@ export function MeetingForm({
           >
             <Input
               id="meeting-place"
+              aria-describedby="meeting-place-help"
               value={location}
               maxLength={MEETING_LOCATION_MAX}
               onChange={(e) => setLocation(e.target.value)}
@@ -289,7 +303,7 @@ export function MeetingForm({
             label="Call link"
             htmlFor="meeting-link"
             help="Optional. Must start with https://. Only the people it's for see it."
-            error={linkError ?? undefined}
+            error={shownLinkError ?? undefined}
           >
             <Input
               id="meeting-link"
@@ -297,8 +311,12 @@ export function MeetingForm({
               inputMode="url"
               value={videoLink}
               onChange={(e) => setVideoLink(e.target.value)}
+              onBlur={() => setLinkChecked(true)}
               placeholder="https://"
-              aria-invalid={linkError ? true : undefined}
+              aria-invalid={shownLinkError ? true : undefined}
+              aria-describedby={
+                shownLinkError ? "meeting-link-error" : "meeting-link-help"
+              }
             />
           </Field>
 
@@ -383,7 +401,7 @@ export function MeetingForm({
           )}
 
           {error && (
-            <p role="status" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}

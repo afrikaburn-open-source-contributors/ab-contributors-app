@@ -722,6 +722,16 @@ describe("the .ics file", () => {
     expect(buildMeetingIcs({ ...input, date: "2027-02-30" })).toBeNull();
   });
 
+  it("leaves out a call link holding a control character", () => {
+    const ics = buildMeetingIcs({
+      ...input,
+      videoLink: "https://meet.example.com/x\r\nATTACH:https://evil.example",
+    })!;
+    const lines = ics.replace(/\r\n /g, "").split("\r\n");
+    expect(lines.some((l) => l.startsWith("URL:"))).toBe(false);
+    expect(lines.some((l) => l.startsWith("ATTACH"))).toBe(false);
+  });
+
   it("escapes and folds", () => {
     expect(escapeIcsText("a\\b;c,d\ne\r\nf")).toBe("a\\\\b\\;c\\,d\\ne\\nf");
     const long = "SUMMARY:" + "é".repeat(80);

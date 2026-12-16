@@ -42,11 +42,9 @@ export function MoneyNav({
           <Icon className="h-4 w-4" aria-hidden />
           {label}
           {key === "claims" && claimsWaiting > 0 && (
-            <span
-              className="rounded-full bg-primary/20 px-1.5 text-xs text-primary"
-              aria-label={`${claimsWaiting} waiting`}
-            >
+            <span className="rounded-full bg-primary/20 px-1.5 text-xs text-primary">
               {claimsWaiting}
+              <span className="sr-only"> waiting</span>
             </span>
           )}
         </Link>

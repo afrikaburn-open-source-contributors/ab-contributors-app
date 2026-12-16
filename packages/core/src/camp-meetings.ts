@@ -719,6 +719,15 @@ function icsLocal(dateMs: number, minute: number): string {
   );
 }
 
+/** True when the value holds a C0 control character or DEL. */
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 /** A UTC instant in iCalendar's basic form (`…Z`). */
 function icsUtc(at: Date): string {
   return at
@@ -745,6 +754,13 @@ export function buildMeetingIcs(input: MeetingIcsInput): string | null {
     .filter((l): l is string => l !== null)
     .join("\n");
   const location = input.location ?? (input.videoLink ? "Online" : null);
+  // `URL` is a URI value, not TEXT, so it cannot be escaped: a link holding a
+  // control character (CR, LF, tab…) could start a new property, so it is
+  // left out here. The link is still in DESCRIPTION, which is escaped.
+  const urlLine =
+    input.videoLink && !hasControlChar(input.videoLink)
+      ? `URL:${input.videoLink}`
+      : null;
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -769,7 +785,7 @@ export function buildMeetingIcs(input: MeetingIcsInput): string | null {
     `SUMMARY:${escapeIcsText(input.title)}`,
     location ? `LOCATION:${escapeIcsText(location)}` : null,
     `DESCRIPTION:${escapeIcsText(description)}`,
-    input.videoLink ? `URL:${input.videoLink}` : null,
+    urlLine,
     "STATUS:CONFIRMED",
     "END:VEVENT",
     "END:VCALENDAR",
@@ -781,7 +797,7 @@ export function buildMeetingIcs(input: MeetingIcsInput): string | null {
 export function meetingIcsFilename(title: string, date: string): string {
   const slug = title
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")

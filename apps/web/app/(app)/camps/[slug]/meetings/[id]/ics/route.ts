@@ -37,11 +37,16 @@ export async function GET(
   if (!edition) return notFound();
   const access = await loadMeetingsAccess(slug, user.id);
   if (!access) return notFound();
+  // The page link and UID domain use the app's configured origin, as the
+  // announcement emails do; the request's own origin (which can be an
+  // internal host behind a proxy) is only the fallback when it is unset.
+  const origin =
+    process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
   const file = await buildCampMeetingIcs(
     access,
     { id: edition.id, startDate: edition.startDate, endDate: edition.endDate },
     id,
-    { now: new Date(), origin: new URL(request.url).origin },
+    { now: new Date(), origin },
   );
   if (!file) return notFound();
   return new Response(file.body, {

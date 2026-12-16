@@ -20,9 +20,10 @@ export function MeetingDateBlock({
         muted ? "border border-border" : "bg-secondary/60",
         className,
       )}
-      aria-label={d.medium}
     >
+      <span className="sr-only">{d.medium}</span>
       <span
+        aria-hidden
         className={cn(
           "text-[11px] font-semibold uppercase tracking-wide",
           muted ? "text-muted-foreground" : "text-primary",
@@ -30,8 +31,13 @@ export function MeetingDateBlock({
       >
         {d.month}
       </span>
-      <span className="text-lg font-semibold leading-tight">{d.day}</span>
-      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+      <span className="text-lg font-semibold leading-tight" aria-hidden>
+        {d.day}
+      </span>
+      <span
+        className="text-[11px] uppercase tracking-wide text-muted-foreground"
+        aria-hidden
+      >
         {d.weekday}
       </span>
     </span>
