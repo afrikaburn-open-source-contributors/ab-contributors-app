@@ -17,8 +17,9 @@ most complete part of the platform, and the journey it exists for.
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | §14 Annual registration      | REG-001, REG-002, REG-004, REG-005, REG-007, REG-011, REG-012, REG-014, REG-018, REG-021, REG-022–028                 | ✅     | The state machine (draft → submitted → under_review → changes_requested → resubmitted → approved/declined), plus withdrawal and reopening                                                                        |
 | §14                          | REG-006 (interactivity)                                                                                               | 🚧     | Folded into the free-text participation-plan field; no distinct field                                                                                                                                            |
-| §14                          | REG-013, REG-015, REG-020 (power, fire, safety documentation)                                                         | ❌     | **Stale if marked otherwise** — no power, fire or safety-document field exists in any registration form; `apps/org/lib/queries.ts` hardcodes these to `false`                                                    |
-| §14                          | REG-016, REG-017 (gas, water)                                                                                         | ❌     | Confirmed not built                                                                                                                                                                                              |
+| §14                          | REG-013, REG-015 (power, fire)                                                                                        | 🚧     | [Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review): section 4 asks whether a generator comes and whether there is fire, and which kinds (`s4_has_generator`, `s4_has_fire`, `s4_fire_kinds`); no generator size or power source. Extinguisher guidance is derived from the layout, never collected |
+| §14                          | REG-020 (safety documentation)                                                                                        | ❌     | Not built. No safety-document field exists in the theme camp registration; Spec 17 does not add one |
+| §14                          | REG-016, REG-017 (gas, water)                                                                                         | 🚧     | Spec 17 (in review): a gas or liquid fuel yes/no (`s4_has_gas_or_fuel`) plus an optional camp record (`camp_gas_fuel_records`, `/camps/[slug]/gas-fuel`); a rough water guide (`waterEstimateLitres`), labelled not a water order |
 | §14                          | REG-003, REG-008–010, REG-019 (camper list, build/strike plans, ticket requirements)                                  | ❌     | Depend on modules not built elsewhere (camper list — see §4 drift; budget — see [`20-payment-reference-tracking.md`](20-payment-reference-tracking.md); tickets — not in scope, Decision 010 proposed)           |
 | §14                          | REG-029, REG-030 (placement allocated, layout approved)                                                               | 🚧     | A staff-assigned erf now exists (org-only) — see [`08-placement-codes-and-erf.md`](08-placement-codes-and-erf.md). Not a status field, and the camp cannot see its own erf                                       |
 | §16 Plug-and-play prevention | PNP-003, PNP-005, PNP-006, PNP-007                                                                                    | ✅     | Baseline declarations                                                                                                                                                                                            |
@@ -32,11 +33,20 @@ most complete part of the platform, and the journey it exists for.
 ## Drift
 
 > ⚠️ **REG-013/015/020 — technical-spec-stale (overstated).** These were
-> previously marked 🚧 partial. Verified: `apps/org/lib/queries.ts` hardcodes
-> `hasGenerators: false`, `hasOpenFlame: false` and `hasFuelStorage: false`
-> for every registration — there is no form field behind any of the three,
-> only an always-required Safety Baron officer role standing in for "fire
-> exists at every camp eventually." Reclassify as ❌.
+> previously marked 🚧 partial. Verified on 2026-09-11: `apps/org/lib/queries.ts`
+> hardcoded `hasGenerators: false`, `hasOpenFlame: false` and
+> `hasFuelStorage: false` for every registration; there was no form field
+> behind any of the three, only an always-required Safety Baron officer role
+> standing in for "fire exists at every camp eventually." Reclassified as ❌.
+
+_[Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review) makes the paragraph above
+history. Section 4 stores the three gates (`s4_has_generator`, `s4_has_fire`,
+`s4_has_gas_or_fuel`, migration `0044`), and `officerTriggersFromRegistration`
+in `packages/core/src/officers.ts` maps them to the officer triggers for both
+the org status board (`getStatusBoard` in `apps/org/lib/queries.ts`) and the
+camp's officer status (`apps/web/lib/roles-store.ts`); an unanswered gate
+reads as false. No officer requirement changes. REG-013 and REG-015 move to
+🚧; REG-020 stays ❌ (not built)._
 
 ## How it is built
 
@@ -60,6 +70,16 @@ most complete part of the platform, and the journey it exists for.
   has drawn a layout (`registration-sections.ts`, `hasLayout`), never writes
   `s4_area_dimensions` from it, and pins a layout snapshot in the submit and
   resubmit transaction. The uploads stay._
+
+  _[Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review) adds the three gates and the
+  fire kinds follow-up to `size_logistics` completeness
+  (`safetyGatesComplete`); stored `completed_sections` are not recomputed
+  until the next save. The gates never hold submit: the wizard's submit now
+  opens on the Form 1 sections (`isSubmittable`), as the server already did.
+  The org review's section 4 shows the gate answers, the water estimate and
+  the extinguishers from the pinned layout snapshot to anyone who can open the
+  page; the saved gas and fuel record and the Fuel depot field need `read` in
+  `registrations` (`apps/org/lib/gas-fuel.ts`)._
 - **Supplier declarations** replace free text with a picker from the
   supplier repository (see [`12-suppliers.md`](12-suppliers.md)).
 - **State machine** (`packages/core/src/registration-state.ts`): legal
