@@ -63,11 +63,12 @@ export interface ClaimCategory {
 }
 
 const UNSURE = "__unsure__";
+const AMOUNT_ERROR = "Enter what you spent, like R 385,00.";
 
-function FormError({ error }: { error: string | null }) {
+function FormError({ error, id }: { error: string | null; id?: string }) {
   if (!error) return null;
   return (
-    <p className="text-sm font-medium text-destructive" role="alert">
+    <p id={id} className="text-sm font-medium text-destructive" role="alert">
       {error}
     </p>
   );
@@ -88,11 +89,13 @@ export function NewClaimDialog({
   const [description, setDescription] = React.useState("");
   const [file, setFile] = React.useState<File | null>(null);
   const { pending, error, setError, run } = useMoneyAction();
+  const amountInvalid = error === AMOUNT_ERROR;
 
   function save() {
     const cents = fieldToCents(amount);
     if (cents === null || cents <= 0) {
-      setError("Enter what you spent, like R 385,00.");
+      setError(AMOUNT_ERROR);
+      document.getElementById("claim-amount")?.focus();
       return;
     }
     run(
@@ -173,6 +176,8 @@ export function NewClaimDialog({
               id="claim-amount"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              aria-invalid={amountInvalid || undefined}
+              aria-describedby={amountInvalid ? "claim-error" : undefined}
             />
           </Field>
         </div>
@@ -198,7 +203,7 @@ export function NewClaimDialog({
           weren&apos;t sure. Once approved, the camp pays you back by EFT and
           marks it repaid. You can withdraw it until it&apos;s decided.
         </p>
-        <FormError error={error} />
+        <FormError id="claim-error" error={error} />
         <DialogFooter>
           <Button
             type="button"
