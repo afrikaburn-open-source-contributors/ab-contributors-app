@@ -253,6 +253,8 @@ export function WithdrawClaimButton({
             type="button"
             variant="ghost"
             size="sm"
+            // The swap unmounts the focused "Withdraw"; land on the safe choice.
+            autoFocus
             onClick={() => setConfirm(false)}
             disabled={pending}
           >
