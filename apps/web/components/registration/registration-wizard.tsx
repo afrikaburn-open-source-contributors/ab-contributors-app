@@ -4,10 +4,12 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  CircleDashed,
   Cloud,
   CloudOff,
   Loader2,
   Lock,
+  Map as MapIcon,
   MessageSquareWarning,
   Send,
 } from "lucide-react";
@@ -70,7 +72,6 @@ import {
   WaterEstimateBox,
   type WizardGasFuel,
 } from "./safety-fields";
-import { CircleDashed, Map as MapIcon } from "lucide-react";
 
 /** Section 4's safety context (docs/specifications/17-registration-power-fire-gas-water.md), all worked
  * out on the server from the live layout and the saved gas & fuel record. */
