@@ -317,7 +317,7 @@ Depends entirely on §11.
 lets a shade structure open as its own covered area where private tents are
 placed, with free-text labels only (no link to a member) and warnings for
 walkways, support poles, rigging zones and the covered area's edge. No
-auto-arrange or capacity estimate (`TENT-011`, `TENT-012`,
+auto-arrange or capacity estimate (`TENT-011`, `TENT-012`, `TENT-015`,
 `TENT-030`–`TENT-034`). Its Requirement IDs list which `TENT-*` IDs it meets.
 
 ## 13. AfrikaBurn map and erf placement ⚠️
