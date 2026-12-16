@@ -30,7 +30,9 @@ export async function gotoRegistrationsQueuePage(
     .or(page.getByText(/restricted to afrikaburn staff/i))
     .or(page.getByText(/this side is for afrikaburn staff/i))
     .or(page.getByText(/you have console access/i))
-    .or(page.getByText(/this page didn.t load/i));
+    .or(page.getByText(/this page didn.t load/i))
+    // The root error boundary (app/error.tsx), for a layout-level throw.
+    .or(page.getByText(/something went wrong/i));
   await expect(
     rendered.first(),
     `the registrations queue (page ${n}) never finished rendering`,
