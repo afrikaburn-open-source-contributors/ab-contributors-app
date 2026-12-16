@@ -317,11 +317,21 @@ function PlanVsActual({
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">
             <tr>
-              <th className="px-4 py-2 text-left font-medium">Category</th>
-              <th className="px-4 py-2 text-right font-medium">Planned</th>
-              <th className="px-4 py-2 text-right font-medium">Actual</th>
-              <th className="px-4 py-2 text-right font-medium">Committed</th>
-              <th className="px-4 py-2 text-right font-medium">Variance</th>
+              <th scope="col" className="px-4 py-2 text-left font-medium">
+                Category
+              </th>
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Planned
+              </th>
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Actual
+              </th>
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Committed
+              </th>
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Variance
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
