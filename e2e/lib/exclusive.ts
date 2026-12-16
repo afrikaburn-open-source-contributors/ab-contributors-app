@@ -58,9 +58,29 @@ const BANNER_TIMEOUT_MS = 2_000;
  */
 const MAX_CONSECUTIVE_GONE = 10;
 
+const MAX_OFFSET = Math.max(...Object.values(LOCK_OFFSETS));
+
+/**
+ * The E2E_LOCK_BASE_PORT override, checked. A blank value must not become
+ * `Number("") === 0`: port 0 binds a random free port, so every worker would
+ * "hold" the lock at once and the race would come back with nothing reported.
+ */
+function envBasePort(): number {
+  const raw = process.env.E2E_LOCK_BASE_PORT;
+  if (raw === undefined) return DEFAULT_BASE_PORT;
+  const trimmed = raw.trim();
+  const base = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isInteger(base) || base < 1024 || base + MAX_OFFSET > 65_535) {
+    throw new Error(
+      `E2E_LOCK_BASE_PORT must be an integer port from 1024 to ` +
+        `${65_535 - MAX_OFFSET}; got ${JSON.stringify(raw)}.`,
+    );
+  }
+  return base;
+}
+
 function lockPort(name: DeploymentLock, basePort?: number): number {
-  const base =
-    basePort ?? Number(process.env.E2E_LOCK_BASE_PORT ?? DEFAULT_BASE_PORT);
+  const base = basePort ?? envBasePort();
   return base + LOCK_OFFSETS[name];
 }
 
