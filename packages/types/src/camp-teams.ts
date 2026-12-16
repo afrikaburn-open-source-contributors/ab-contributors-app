@@ -31,6 +31,12 @@ export const TEAM_ADD_MAX = 50;
  */
 export const TEAM_CHAT_TIMERS = ["off", "24h", "7d", "90d"] as const;
 
+/**
+ * Longest team-chat message. The SAME limit as direct messages (@quagga/core
+ * `MESSAGE_MAX_LENGTH`; a core test pins the two equal).
+ */
+export const TEAM_MESSAGE_MAX = 2_000;
+
 const Slug = z.string().min(1).max(200);
 const Id = z.string().uuid();
 
@@ -118,7 +124,11 @@ export type SetTeamChatTimerInput = z.input<typeof SetTeamChatTimerInput>;
 
 /** Post into a team chat. Length is re-checked by the store. */
 export const SendTeamMessageInput = z
-  .object({ slug: Slug, teamId: Id, body: z.string().min(1).max(4_000) })
+  .object({
+    slug: Slug,
+    teamId: Id,
+    body: z.string().min(1).max(TEAM_MESSAGE_MAX),
+  })
   .strict();
 export type SendTeamMessageInput = z.input<typeof SendTeamMessageInput>;
 

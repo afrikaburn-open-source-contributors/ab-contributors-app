@@ -23,6 +23,8 @@ describe("DialogContent height", () => {
     const el = contentOf();
     expect(el.className).toContain("max-h-[calc(100dvh-2rem)]");
     expect(el.className).toContain("overflow-y-auto");
+    // Scrolling the dialog must not chain to the page behind it.
+    expect(el.className).toContain("overscroll-contain");
   });
 
   it("lets a dialog set its own cap", () => {

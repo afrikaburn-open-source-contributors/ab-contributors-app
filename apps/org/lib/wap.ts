@@ -53,9 +53,10 @@ import { getDb, schema, type DbHandle } from "./db";
 // only. The export row type in @quagga/core has no slot for any of them.
 //
 // "Also has a pass from {project}" names the other project, a free camp
-// included — the decided exception (AGENTS.md, under the free-camp law). The
-// org reviewer is the other audience the spec names for it; it is computed
-// only by `wapDuplicateHolders`, only for people on the list being shown.
+// included — an exception to the AGENTS.md free-camp rule, proposed and
+// pending sign-off (Spec 09, Implementation gaps). The org reviewer is the
+// other audience the spec names for it; it is computed only by
+// `wapDuplicateHolders`, only for people on the list being shown.
 //
 // A LIVE PASS is one whose membership is current (not archived) and whose
 // account is not sanitised — the same rule the lead's page uses

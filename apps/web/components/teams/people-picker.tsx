@@ -22,12 +22,15 @@ export function PeoplePicker({
   onChange,
   searchLabel = "Search the camp's members",
   emptyLabel = "Everyone in the camp is already on this team.",
+  groupLabel = "Camp members",
 }: {
   people: readonly PickablePerson[];
   selected: ReadonlySet<string>;
   onChange: (next: Set<string>) => void;
   searchLabel?: string;
   emptyLabel?: string;
+  /** The tick list's group name, read out with its checkboxes. */
+  groupLabel?: string;
 }) {
   const [query, setQuery] = React.useState("");
   const q = query.trim().toLowerCase();
@@ -62,24 +65,26 @@ export function PeoplePicker({
           className="pl-9"
         />
       </div>
-      <ul className="flex max-h-60 flex-col overflow-y-auto">
-        {shown.length === 0 && (
-          <li className="py-2 text-sm text-muted-foreground">
-            Nobody matches that.
-          </li>
-        )}
-        {shown.map((p) => (
-          <li key={p.userId}>
-            <label className="flex min-h-[40px] cursor-pointer items-center gap-3 rounded-md px-1 text-sm hover:bg-muted/40">
-              <Checkbox
-                checked={selected.has(p.userId)}
-                onChange={(e) => toggle(p.userId, e.target.checked)}
-              />
-              {p.displayName}
-            </label>
-          </li>
-        ))}
-      </ul>
+      <div role="group" aria-label={groupLabel}>
+        <ul className="flex max-h-60 flex-col overflow-y-auto">
+          {shown.length === 0 && (
+            <li className="py-2 text-sm text-muted-foreground">
+              Nobody matches that.
+            </li>
+          )}
+          {shown.map((p) => (
+            <li key={p.userId}>
+              <label className="flex min-h-[40px] cursor-pointer items-center gap-3 rounded-md px-1 text-sm hover:bg-muted/40">
+                <Checkbox
+                  checked={selected.has(p.userId)}
+                  onChange={(e) => toggle(p.userId, e.target.checked)}
+                />
+                {p.displayName}
+              </label>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

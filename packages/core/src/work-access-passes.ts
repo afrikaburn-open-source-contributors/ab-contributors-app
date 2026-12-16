@@ -16,9 +16,10 @@
 //   · The org approves the WHOLE list, or returns it with a note.
 //   · A person on two lists is SHOWN, not blocked: "Also has a pass from
 //     {project}". That project is named even when it is a FREE CAMP — a
-//     deliberate, narrow exception to "free camps are undiscoverable to
-//     strangers" (AGENTS.md): only to the managers of another project holding
-//     the same person, only next to that person, only the project's name.
+//     narrow exception to "free camps are undiscoverable to strangers"
+//     (AGENTS.md), proposed and pending sign-off (Spec 09, Implementation
+//     gaps): only to the managers of another project holding the same
+//     person, only next to that person, only the project's name.
 //     `wapDuplicateHolders` is the one place that computes it.
 //   · Dates and build/strike come from the member's own roster plans
 //     (`membership_logistics`); the lead may override them on the pass.
@@ -600,7 +601,7 @@ export function wapFlagLabel(flag: WapPassFlag): string {
 }
 
 /** The duplicate-holder note. Names the other project — a free camp
- * included (see the header: the narrow, decided exception). */
+ * included (see the header: a narrow exception, pending sign-off). */
 export function wapDuplicateNote(projectName: string): string {
   return `Also has a pass from ${projectName}`;
 }

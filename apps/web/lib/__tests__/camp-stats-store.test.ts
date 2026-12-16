@@ -431,6 +431,8 @@ describe("loadMemberParticipation", () => {
   it("refuses a plain member looking at a camp-mate, before the bio is read", async () => {
     dbMock.queue([CAMP_A], [subjectRow({ membershipId: "m-alice" })]);
     expect(await load(REN, ALICE)).toBeNull();
+    // Refused on the viewer's side: not even the subject's membership row.
+    expect(dbMock.queriesTouching(schema.memberships)).toHaveLength(0);
     expect(dbMock.queriesTouching(schema.burnerBios)).toHaveLength(0);
     expect(dbMock.queriesTouching(schema.shiftAssignments)).toHaveLength(0);
     expect(dbMock.queriesTouching(schema.wapAllocations)).toHaveLength(0);
@@ -439,6 +441,7 @@ describe("loadMemberParticipation", () => {
   it("refuses a lead of another camp", async () => {
     dbMock.queue([CAMP_A], [subjectRow()]);
     expect(await load(JABU)).toBeNull();
+    expect(dbMock.queriesTouching(schema.memberships)).toHaveLength(0);
     expect(dbMock.queriesTouching(schema.burnerBios)).toHaveLength(0);
   });
 

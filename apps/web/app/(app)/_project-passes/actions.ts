@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
-import { wapPassesPath } from "@quagga/core";
+import { wapPassesPath, wapProjectPagePath } from "@quagga/core";
 import {
   WapAllocateInput,
   WapOverrideInput,
@@ -89,7 +89,7 @@ function firstIssue(error: z.ZodError, fallback: string): string {
 }
 
 function revalidate(slug: string, kind: GroupKind) {
-  revalidatePath(`/camps/${slug}`);
+  revalidatePath(wapProjectPagePath(slug));
   revalidatePath(wapPassesPath(kind, slug));
 }
 

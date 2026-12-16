@@ -1430,6 +1430,21 @@ async function loadTeamChatFacts(
       })
     : await viewerQuery;
 
+  // Inside a transaction, hold the team row too — after the people, the same
+  // order the team writes take — and read `archived` from it, so an archive
+  // committing meanwhile either waits for this write or is seen by it.
+  let archivedAt = team.archivedAt;
+  if (lock) {
+    const [held] = await handle
+      .select({ archivedAt: schema.shiftTeams.archivedAt })
+      .from(schema.shiftTeams)
+      .where(eq(schema.shiftTeams.id, input.teamId))
+      .limit(1)
+      .for("share");
+    if (!held) return null;
+    archivedAt = held.archivedAt;
+  }
+
   // Not on the team: the camp role still decides nothing about READING, but
   // the caller may want it for a refusal's wording. Read it without a lock.
   let campRole: MembershipRole | null = seated?.role ?? null;
@@ -1475,7 +1490,7 @@ async function loadTeamChatFacts(
     teamId: team.teamId,
     teamName: team.teamName,
     campName: team.campName,
-    archived: team.archivedAt !== null,
+    archived: archivedAt !== null,
     conversationId: convo?.id ?? null,
     timer: readMessageTimer(convo?.timer),
     viewer: { userId: input.viewerUserId, campRole },
@@ -1847,6 +1862,16 @@ export async function reportTeamMessages(input: {
     input.reason?.trim().slice(0, REPORT_REASON_MAX_LENGTH) || null;
   const conversationId = facts.conversationId;
   const reportId = await withTransaction(async (tx) => {
+    // Re-checked under the seat lock, as a post is: someone taken off the
+    // team at the same moment files nothing.
+    const held = await loadTeamChatFacts(tx, input, true);
+    if (
+      !held ||
+      held.conversationId !== conversationId ||
+      !canReadTeamChat(held.access)
+    ) {
+      return null;
+    }
     const [report] = await tx
       .insert(schema.messageReports)
       .values({
@@ -1875,5 +1900,6 @@ export async function reportTeamMessages(input: {
     );
     return report.id;
   });
+  if (!reportId) return { ok: false, error: TEAM_CHAT_NOT_FOUND };
   return { ok: true, reportId };
 }

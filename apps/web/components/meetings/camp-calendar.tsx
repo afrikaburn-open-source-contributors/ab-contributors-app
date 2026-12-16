@@ -101,8 +101,18 @@ export function CalendarLegend({ eventLabel }: { eventLabel: string }) {
   );
 }
 
-/** A meeting or shift chip inside a month cell. */
-function EntryChip({ slug, entry }: { slug: string; entry: CalendarEntry }) {
+/** A meeting or shift chip inside a month cell. `dateLabel` ("Wednesday 28
+ * April") is for screen readers, since the grid's cells are plain divs and
+ * the link would otherwise name no day. */
+function EntryChip({
+  slug,
+  entry,
+  dateLabel,
+}: {
+  slug: string;
+  entry: CalendarEntry;
+  dateLabel: string;
+}) {
   const meeting = entry.kind === "meeting";
   const cancelled = meeting && entry.cancelled;
   return (
@@ -129,6 +139,7 @@ function EntryChip({ slug, entry }: { slug: string; entry: CalendarEntry }) {
               ? "Cancelled meeting: "
               : "Meeting: "
             : "Your shift: "}
+          {dateLabel},{" "}
         </span>
         {formatClock(entry.startMinute)} {entry.title}
       </span>
@@ -201,6 +212,7 @@ export function CalendarMonth({
                       key={`${e.kind}-${e.id}`}
                       slug={slug}
                       entry={e}
+                      dateLabel={label.long}
                     />
                   ))}
                 </div>

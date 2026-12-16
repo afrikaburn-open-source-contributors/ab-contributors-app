@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, LockOpen, ShieldAlert } from "lucide-react";
 import { Button } from "@quagga/ui/components/button";
@@ -45,6 +45,8 @@ export function WapWindowControl({
   }
 
   const disabled = Boolean(refusal) || pending;
+  const refusalId = useId();
+  const describedBy = refusal ? refusalId : undefined;
   const Icon = action === "open" ? LockOpen : Lock;
 
   return (
@@ -54,7 +56,12 @@ export function WapWindowControl({
           <span className="text-sm text-muted-foreground">
             Notify every lead now?
           </span>
-          <Button size="sm" onClick={run} disabled={disabled}>
+          <Button
+            size="sm"
+            onClick={run}
+            disabled={disabled}
+            aria-describedby={describedBy}
+          >
             <Icon aria-hidden />
             Open and notify
           </Button>
@@ -72,13 +79,17 @@ export function WapWindowControl({
           variant={action === "open" ? "default" : "outline"}
           onClick={() => (action === "open" ? setConfirming(true) : run())}
           disabled={disabled}
+          aria-describedby={describedBy}
         >
           <Icon aria-hidden />
           {action === "open" ? "Open requests" : "Close requests"}
         </Button>
       )}
       {refusal && (
-        <p className="flex items-start gap-2 text-xs text-muted-foreground">
+        <p
+          id={refusalId}
+          className="flex items-start gap-2 text-xs text-muted-foreground"
+        >
           <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>{refusal}</span>
         </p>

@@ -42,7 +42,10 @@ export function CancelMeetingButton({
         slug,
         id: meetingId,
         expectedVersion: version,
-      });
+      }).catch(() => ({
+        ok: false as const,
+        error: "Couldn't cancel the meeting. Check your connection and try again.",
+      }));
       if (!r.ok) {
         toast.error(r.error);
         return;

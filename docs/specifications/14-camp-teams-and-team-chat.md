@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #114; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `COMM-014`; partial: `COMM-013` (a group per shift team, not per shift; being on a team is separate from signing up for its shifts), `COMM-016` (teams belong to the camp, not an edition, so they carry across Burns, but only current camp members stay on them), `COMM-008` (adds group threads to the 1:1 messages of Spec 02), `COMM-012` (a team chat is group communication; team-scoped announcements are not built), `CORE-003` (team pickers on shifts); touches `COMM-018` (see Implementation gaps) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
@@ -287,13 +287,8 @@ Requirements. These are review notes; they do **not** change Behaviour above.
   or add.
 - **Drift (source spec):** the source spec says the timer is set by "team
   leads and camp leads"; as built a camp lead must also be on the team.
-- **Drift (input limit):** `SendTeamMessageInput` accepts up to 4,000
-  characters but the store refuses more than 2,000 (`MESSAGE_MAX_LENGTH`).
 - **Note (reports):** a report from a multi-person chat names one reported
   person; the copies show every selected sender's handle to the org reviewer.
-- **Note (ids):** the team page returns the chat's conversation id to any
-  camp member, on the team or not; `/messages/[id]` still refuses a
-  non-member.
 - **Note (references):** source comments cite "epic #69", "epic #53",
   "epic #57" and frames T1 to T4, which point to the source repo's issues and
   canvas. This port keeps them as provenance, written "feature-source epic"

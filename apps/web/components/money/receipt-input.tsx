@@ -63,6 +63,7 @@ export function ReceiptPicker({
   disabled?: boolean;
 }) {
   const inputId = React.useId();
+  const errorId = `${inputId}-error`;
   const [error, setError] = React.useState<string | null>(null);
 
   if (!enabled) {
@@ -118,6 +119,8 @@ export function ReceiptPicker({
           accept={ACCEPT}
           className="sr-only"
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(e) => {
             const picked = e.target.files?.[0] ?? null;
             e.target.value = "";
@@ -131,7 +134,13 @@ export function ReceiptPicker({
         />
       </label>
       {error && (
-        <p className="mt-1 text-xs font-medium text-destructive">{error}</p>
+        <p
+          id={errorId}
+          role="alert"
+          className="mt-1 text-xs font-medium text-destructive"
+        >
+          {error}
+        </p>
       )}
     </div>
   );
