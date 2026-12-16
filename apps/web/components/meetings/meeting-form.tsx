@@ -164,13 +164,17 @@ export function MeetingForm({
       agendaMd,
     };
     startTransition(async () => {
+      const failed = {
+        ok: false as const,
+        error: "Couldn't save the meeting. Check your connection and try again.",
+      };
       const result = initial
         ? await updateMeetingAction({
             ...fields,
             id: initial.id,
             expectedVersion: initial.version,
-          })
-        : await createMeetingAction(fields);
+          }).catch(() => failed)
+        : await createMeetingAction(fields).catch(() => failed);
       if (!result.ok) {
         setError(result.error);
         toast.error(result.error);
