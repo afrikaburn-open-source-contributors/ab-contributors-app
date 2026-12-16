@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #121; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | Partial: `REG-013` (whether a generator comes; no size or power source), `REG-015` (whether there is fire, and which kinds; extinguisher guidance derived from the layout), `REG-016` (whether gas or liquid fuel comes, plus an optional gas and fuel record), `REG-017` (a rough water guide, not a water requirement or order), `REG-021` (policy links only; nothing is confirmed), `PREVYR-006` / `PREVYR-007` (the gas and fuel record carries forward as a draft; the gates do not). Not built here: `REG-020`, `PREVYR-017`, `PREVYR-019`, `PREVYR-020`, `PREVYR-021` (see Out of scope). Reads, does not implement: `LAYOUT-021`, `LAYOUT-024`, `LAYOUT-025` |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
