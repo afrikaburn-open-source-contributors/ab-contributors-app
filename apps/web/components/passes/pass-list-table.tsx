@@ -58,11 +58,9 @@ function Flags({ flags }: { flags: readonly WapPassFlag[] }) {
   if (flags.length === 0) {
     // The dash fills the desktop column; a phone card simply has no flag line.
     return (
-      <span
-        className="hidden text-muted-foreground md:inline"
-        aria-label="No flags"
-      >
-        —
+      <span className="hidden text-muted-foreground md:inline">
+        <span aria-hidden>—</span>
+        <span className="sr-only">No flags</span>
       </span>
     );
   }
