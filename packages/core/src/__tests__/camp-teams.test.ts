@@ -4,9 +4,11 @@ import {
   NotificationKind,
   TEAM_CHAT_TIMERS,
   TEAM_JOIN_MODES,
+  TEAM_MESSAGE_MAX,
   TEAM_NAME_MAX,
 } from "@quagga/types";
 import {
+  MESSAGE_MAX_LENGTH,
   MESSAGE_TIMERS,
   SHIFT_TEAM_NAME_MAX,
   canArchiveTeam,
@@ -61,6 +63,9 @@ const archived: TeamFacts = { joinMode: OPEN, archived: true };
 describe("vocabularies stay in step", () => {
   it("the team chat timers are the direct-message timers", () => {
     expect([...TEAM_CHAT_TIMERS]).toEqual([...MESSAGE_TIMERS]);
+  });
+  it("the team message limit is the direct-message limit", () => {
+    expect(TEAM_MESSAGE_MAX).toBe(MESSAGE_MAX_LENGTH);
   });
   it("the team name limit is the shifts team editor's (one list)", () => {
     expect(TEAM_NAME_MAX).toBe(SHIFT_TEAM_NAME_MAX);

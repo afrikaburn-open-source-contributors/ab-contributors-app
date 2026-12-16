@@ -287,8 +287,6 @@ Requirements. These are review notes; they do **not** change Behaviour above.
   or add.
 - **Drift (source spec):** the source spec says the timer is set by "team
   leads and camp leads"; as built a camp lead must also be on the team.
-- **Drift (input limit):** `SendTeamMessageInput` accepts up to 4,000
-  characters but the store refuses more than 2,000 (`MESSAGE_MAX_LENGTH`).
 - **Note (reports):** a report from a multi-person chat names one reported
   person; the copies show every selected sender's handle to the org reviewer.
 - **Note (ids):** the team page returns the chat's conversation id to any
