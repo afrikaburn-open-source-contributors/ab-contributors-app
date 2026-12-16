@@ -334,12 +334,22 @@ function BiosSection({
 
 function ArrivalsChart({
   days,
+  headingId,
 }: {
   days: CampStatsView["buildStrike"]["arrivalsByDay"];
+  /** The id of the heading that names the chart's scroll region. */
+  headingId: string;
 }) {
   const max = Math.max(1, ...days.map((d) => d.count));
   return (
-    <div className="overflow-x-auto">
+    // Focusable so the horizontal scroll is reachable by keyboard in every
+    // browser, not only where a scroller takes focus by itself.
+    <div
+      className="overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      role="region"
+      aria-labelledby={headingId}
+      tabIndex={0}
+    >
       <ol
         className="flex min-w-fit items-end gap-1 border-b border-border sm:gap-3"
         aria-label="Arrivals per day"
@@ -393,6 +403,9 @@ function ArrivalsChart({
   );
 }
 
+/** The page renders one Build and strike section, so a fixed id is unique. */
+const ARRIVALS_HEADING_ID = "stats-arrivals-per-day";
+
 function BuildStrikeSection({
   buildStrike,
   current,
@@ -432,10 +445,16 @@ function BuildStrikeSection({
         </div>
         {buildStrike.arrivalsByDay.length > 0 && (
           <div className="flex flex-col gap-3">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <h3
+              id={ARRIVALS_HEADING_ID}
+              className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
+            >
               Arrivals per day
             </h3>
-            <ArrivalsChart days={buildStrike.arrivalsByDay} />
+            <ArrivalsChart
+              days={buildStrike.arrivalsByDay}
+              headingId={ARRIVALS_HEADING_ID}
+            />
           </div>
         )}
         <p className="flex items-start gap-2 text-xs text-muted-foreground">
