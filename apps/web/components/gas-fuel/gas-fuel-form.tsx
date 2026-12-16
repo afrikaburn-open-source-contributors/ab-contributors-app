@@ -125,6 +125,19 @@ export function GasFuelForm(props: Props) {
   const [note, setNote] = React.useState(initial?.note ?? "");
   const [pending, startTransition] = React.useTransition();
   const [offerDismissed, setOfferDismissed] = React.useState(false);
+  // Removing a row removes the focused delete button, which would drop
+  // keyboard focus to <body>. Focus moves instead to the row that takes its
+  // place (by index), or to "Add a bottle size" when none does.
+  const addRowRef = React.useRef<HTMLButtonElement>(null);
+  const focusAfterRemove = React.useRef<number | "add" | null>(null);
+  React.useEffect(() => {
+    const target = focusAfterRemove.current;
+    if (target === null) return;
+    focusAfterRemove.current = null;
+    const row = target === "add" ? undefined : rows[target];
+    if (row) document.getElementById(`${uid}-lpg-size-${row.key}`)?.focus();
+    else addRowRef.current?.focus();
+  }, [rows, uid]);
 
   const record = toRecord(rows, jerry, barrels, trailers, note);
   const total = gasTotalKg(record);
@@ -333,13 +346,17 @@ export function GasFuelForm(props: Props) {
                 size="icon"
                 className="h-11 w-11 justify-self-end sm:h-10 sm:w-10"
                 aria-label={`Remove bottle row ${i + 1}`}
-                onClick={() =>
+                onClick={() => {
+                  // The next row slides into this index; the last row of
+                  // several has none, and a lone row is replaced in place.
+                  focusAfterRemove.current =
+                    rows.length === 1 || i < rows.length - 1 ? i : "add";
                   setRows((rs) =>
                     rs.length > 1
                       ? rs.filter((r) => r.key !== row.key)
                       : [{ key: nextKey(), sizeKg: null, count: 0 }],
-                  )
-                }
+                  );
+                }}
               >
                 <Trash2 aria-hidden />
               </Button>
@@ -347,6 +364,7 @@ export function GasFuelForm(props: Props) {
           ))}
         </ul>
         <Button
+          ref={addRowRef}
           type="button"
           variant="outline"
           size="sm"
