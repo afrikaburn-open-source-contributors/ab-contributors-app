@@ -1172,12 +1172,12 @@ function SafetyGates({
       data-testid="s4-safety"
     >
       <div>
-        <p
+        <h3
           id="s4-safety-heading"
           className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
         >
           Power, fire &amp; fuel
-        </p>
+        </h3>
         <p className="text-xs text-muted-foreground">
           Three yes-or-no questions. If you have fire, we&apos;ll also ask what
           kind.
