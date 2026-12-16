@@ -350,7 +350,6 @@ function ArrivalsChart({
             <li
               key={d.date}
               className="flex min-w-10 flex-1 flex-col items-center gap-1.5 sm:min-w-12"
-              aria-label={`${label.long}, ${d.phase}: ${plural(d.count, "arrival", "arrivals")}`}
             >
               <span
                 className={cn(
@@ -366,6 +365,11 @@ function ArrivalsChart({
                 style={{ height: `${Math.round((d.count / max) * 96)}px` }}
                 aria-hidden
               />
+              {/* The item's text for screen readers: an `aria-label` on a
+                  list item is announced unevenly. */}
+              <span className="sr-only">
+                {`${label.long}, ${d.phase}: ${plural(d.count, "arrival", "arrivals")}`}
+              </span>
             </li>
           );
         })}
