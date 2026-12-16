@@ -65,9 +65,10 @@ import { db, schema, withTransaction, type Tx } from "./db";
 // ID) or medical notes. The bio is read for its completion stamp only.
 //
 // FREE CAMPS. "Also has a pass from {project}" names the other project even
-// when it is a free camp — the narrow, decided exception (AGENTS.md, under the
-// free-camp law). It is computed ONLY by `wapDuplicateHolders`, ONLY for a
-// viewer who manages this project, and ONLY for people on this list.
+// when it is a free camp — a narrow exception to the AGENTS.md free-camp rule,
+// proposed and pending sign-off (Spec 09, Implementation gaps). It is computed
+// ONLY by `wapDuplicateHolders`, ONLY for a viewer who manages this project,
+// and ONLY for people on this list.
 
 export type WapResult<T = object> =
   ({ ok: true } & T) | { ok: false; error: string };
