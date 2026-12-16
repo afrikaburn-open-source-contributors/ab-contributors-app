@@ -36,6 +36,7 @@
 import { test, expect } from "../../fixtures";
 import { signUpBurner } from "../../personas/factories";
 import { uniqueName } from "../../lib/identity";
+import { appAlerts } from "../../lib/dom";
 
 test.describe("new burner — passkeys", () => {
   test("creates a passkey against a virtual authenticator, then removes it", async ({
@@ -113,13 +114,20 @@ test.describe("new burner — passkeys", () => {
       // click in that window is silently a no-op — the row then sits there for
       // the whole timeout (seen in CI on 26 Sep, and locally 1 run in 2). A
       // Remove that genuinely does nothing still fails here after 30s.
+      // The click is capped: while a delete is in flight the button reads
+      // "Removing…", and an uncapped click would wait out the 20s action
+      // timeout on it, eating most of the retry budget.
       const remove = webPage.getByRole("button", { name: /^remove$/i });
       await expect(async () => {
-        if ((await webPage.getByText(label).count()) > 0) await remove.click();
+        if ((await webPage.getByText(label).count()) > 0)
+          await remove.click({ timeout: 2_000 });
         await expect(webPage.getByText(label)).toHaveCount(0, {
           timeout: 5_000,
         });
       }).toPass({ timeout: 30_000 });
+      // A retry that clicked Remove on an already-deleted passkey shows
+      // "Couldn't remove that passkey" — that must not pass unnoticed.
+      await expect(appAlerts(webPage).filter({ hasText: /\S/ })).toHaveCount(0);
 
       await webPage.goto("/account/security");
       await expect(webPage.getByText(label)).toHaveCount(0);
