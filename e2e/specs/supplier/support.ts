@@ -31,6 +31,10 @@ import { expect, type Page } from "@playwright/test";
  * header badge, which is `hidden sm:block` (display:none at 360px), and the
  * legend further down names every band ("Good", "Watch", "Suspended") on every
  * supplier's page, so an unscoped `/^watch$/` passes in good standing too.
+ *
+ * Not for Suspended by label: the hero shows "Suspended" as both the label and
+ * the badge, so `getByText(/^suspended$/i)` here is a strict-mode violation.
+ * Assert the supplier's own description copy instead, as standing.spec.ts does.
  */
 export function standingVerdict(page: Page) {
   return page.getByRole("region", { name: /your current standing/i });
