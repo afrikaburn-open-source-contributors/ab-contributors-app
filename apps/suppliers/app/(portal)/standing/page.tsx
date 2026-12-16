@@ -95,8 +95,12 @@ export default async function StandingPage() {
       {/* Standing hero — the supplier's own verdict, big and plain. A named
           region, because it is the ONLY place the verdict shows at every
           width: the header badge is `sm:` and up, and the legend below lists
-          every band whatever the supplier's own one is. */}
-      <section aria-label="Your current standing">
+          every band whatever the supplier's own one is. Named by a visually
+          hidden h2, so heading navigation reaches the verdict too. */}
+      <section aria-labelledby="current-standing-heading">
+        <h2 id="current-standing-heading" className="sr-only">
+          Your current standing
+        </h2>
         <Card className={cn("border", meta.ring)}>
           <CardHeader className="flex-row items-center gap-4 space-y-0">
             <span
