@@ -15,7 +15,6 @@ import {
 } from "@quagga/ui/components/card";
 import { Textarea } from "@quagga/ui/components/textarea";
 import { toast } from "@quagga/ui/components/toast";
-import { cn } from "@quagga/ui/lib/utils";
 import {
   EXPORT_REFUSED,
   exportFilenameFrom,
@@ -50,19 +49,12 @@ export type PrivateNoteItem = PrivateNoteItemView;
 
 const NUMBER = new Intl.NumberFormat("en-GB");
 
-/** "50 / 2,000", red past the cap. Not a live region: the field it counts
- * points at it with `aria-describedby`, so it is read on focus, not after
- * every keystroke. */
+/** "50 / 2,000". Never past the cap: both fields set `maxLength`. Not a
+ * live region: the field it counts points at it with `aria-describedby`, so
+ * it is read on focus, not after every keystroke. */
 function CharCount({ id, length }: { id: string; length: number }) {
-  const over = length > MEMBER_NOTE_MAX;
   return (
-    <span
-      id={id}
-      className={cn(
-        "text-xs tabular-nums",
-        over ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
+    <span id={id} className="text-xs tabular-nums text-muted-foreground">
       {NUMBER.format(length)} / {NUMBER.format(MEMBER_NOTE_MAX)}
     </span>
   );
