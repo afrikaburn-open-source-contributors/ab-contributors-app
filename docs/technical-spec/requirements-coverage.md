@@ -90,7 +90,7 @@ file to a questionnaire field, though not as camp-published media.
 
 ## 4. Camper database and camp list ⚠️
 
-**Requirement IDs:** ✅ CDB-027, CDB-030, CDB-031, CDB-032, CDB-035, CDB-036, CDB-037, CDB-038, CDB-040, CDB-041, CDB-043 · 🚧 CDB-011–CDB-014, CDB-033, CDB-039, CDB-042 · ❌ CDB-025, CDB-026, CDB-028, CDB-029, CDB-034 · ⚠️ CDB-001–CDB-010, CDB-015–CDB-024 _(Requirements §4)_
+**Requirement IDs:** ✅ CDB-025, CDB-027, CDB-030, CDB-031, CDB-032, CDB-035, CDB-036, CDB-037, CDB-038, CDB-040, CDB-041, CDB-043 · 🚧 CDB-011–CDB-014, CDB-033, CDB-034, CDB-039, CDB-042 · ❌ CDB-026, CDB-028, CDB-029 · ⚠️ CDB-001–CDB-010, CDB-015–CDB-024 _(Requirements §4)_
 
 Full detail and the Decision 008 drift note: [`03-burner-bio-and-profiles.md`](03-burner-bio-and-profiles.md).
 
@@ -132,6 +132,24 @@ person back as a plain member. Known edge cases (restore through an invite,
 a questionnaire sent while an archive lands, a lead leaving after archiving
 everyone) are listed in
 [Spec 04](../specifications/04-archive-former-camp-members.md).
+
+**Spec 16 (in review).** [Spec 16](../specifications/16-member-notes-and-duplicate-hints.md)
+ports source `573c436` and `55c2ed4` (migrations `0042`, `0043`). The marks
+above move when it merges:
+
+- ✅ **CDB-025** (notes visible only to authorised administrators) moved ❌ → ✅: a project's
+  leads, co-leads, captains and `member_notes` holders keep encrypted notes
+  about members on the member's profile; the member and other campers never
+  see them, which also meets the section's closing line on private
+  administrative notes.
+- 🚧 **CDB-034** (identify duplicate records) moved ❌ → 🚧: the roster flags
+  two current members of one project with similar usernames as a possible
+  duplicate, for roster viewers to dismiss. Nothing else is compared, other
+  projects are not checked, and nothing is merged.
+- Notes add free-text personal data kept by leads with no time limit and
+  unaudited reads; see the Spec's implementation gaps for `CDB-040`,
+  `CDB-042` and `CDB-043`, whose marks are unchanged. Whether camps need
+  admin-managed records still waits on Decision 008.
 
 ## 4a. Camper communications
 

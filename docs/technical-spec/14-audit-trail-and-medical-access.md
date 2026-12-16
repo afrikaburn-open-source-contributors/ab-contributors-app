@@ -98,6 +98,14 @@ a grant over a console-wide census. Medical reads are excluded from the
 org console's six-row glance/activity feed for the same reason (one camp's
 worth of reads would otherwise crowd out every registration decision).
 
+_[Spec 16](../specifications/16-member-notes-and-duplicate-hints.md) (in review) adds camp-private
+member-records audit actions (`camp.member_note.create|update|delete|export`,
+`camp.member_duplicate.dismiss`). `getAuditTrail` and the overview feed
+(`getRecentActivity` in `apps/org/lib/status-board.ts`) exclude them in the
+query for every rank, so `getAuditTrail` is no longer the whole trail, and
+no screen in any app shows these rows. Reads of member notes are not
+audited._
+
 ## Invariants and tests
 
 `packages/core/src/__tests__/{medical-access,privacy}.test.ts`,
