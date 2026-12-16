@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #115; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | Partial: `COMM-012` (camp announcements gain chosen teams as a group audience), `COMM-011` (camp meetings from Spec 13 gain chosen teams as an audience); touches `COMM-014` (the function teams of Spec 14 become addressable; forming them is Spec 14's). Changes the send rule of Spec 02 (see Implementation gaps) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
