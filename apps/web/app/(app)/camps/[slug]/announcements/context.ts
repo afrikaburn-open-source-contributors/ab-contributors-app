@@ -60,8 +60,9 @@ export async function loadAnnouncementsContext(
   if (
     !sender ||
     !canComposeCampAnnouncements(sender.perms, sender.teams.ledTeamIds)
-  )
+  ) {
     notFound();
+  }
   return { kind: "ready", user, edition, camp, sender };
 }
 
