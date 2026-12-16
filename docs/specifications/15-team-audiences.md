@@ -7,7 +7,7 @@
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | Partial: `COMM-012` (camp announcements gain chosen teams as a group audience), `COMM-011` (camp meetings from Spec 13 gain chosen teams as an audience); touches `COMM-014` (the function teams of Spec 14 become addressable; forming them is Spec 14's). Changes the send rule of Spec 02 (see Implementation gaps) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
-| **Depends on**         | Spec 14, camp teams (`0040`, `0041`) |
+| **Depends on**         | Spec 14, camp teams (`0040`) |
 
 ## Purpose
 
@@ -22,8 +22,9 @@ privilege. This Spec is the ratification contract for that port
 
 Every rule is a pure function in `packages/core/src/team-audience.ts`,
 `packages/core/src/announcements.ts` or `packages/core/src/camp-meetings.ts`
-and is decided again on the server inside the write transaction. Hiding a
-control in the UI is never the boundary.
+and is decided again on the server inside the write transaction (saving an
+announcement draft re-checks on an unlocked read instead; see below). Hiding
+a control in the UI is never the boundary.
 
 ### The audience shape
 
@@ -185,8 +186,9 @@ are Spec 14's `shift_teams` and `team_members`; nothing here adds an index.
   schedules a team meeting, seen by the teammate and the camp lead and
   not-found for a member on no team; another team is never offered even when
   the URL asks for it; a team lead's must-acknowledge gates the teammate only;
-  the camp lead sends to two teams and a member of the second team does not
-  see the first team's announcement)
+  the camp lead sends to two teams, a member of each team gets it, and the
+  member of the second team still has no sign of the team lead's earlier
+  first-team-only announcement)
 - Unit: `packages/core/src/__tests__/team-audience.test.ts`,
   `apps/web/lib/__tests__/announcement-actions.test.ts`,
   `apps/web/lib/__tests__/announcements-store.test.ts`,
