@@ -217,9 +217,11 @@ export async function signInAs(
   // interrupted by another navigation to /directory". It reads as the app
   // failing to serve a page it serves perfectly well.
   await page.waitForLoadState("load");
-  // "load" IS NOT ENOUGH ON ITS OWN. The auth forms leave through
+  // "load" IS NOT ENOUGH ON ITS OWN. Web's auth form leaves through
   // `navigateOnwards` — a SOFT `router.push()` + `router.refresh()`, deferred a
-  // macrotask (apps/web/lib/client-navigation.ts). No new document is loaded,
+  // macrotask (apps/web/lib/client-navigation.ts); org's and suppliers' forms
+  // call the same soft push + refresh directly, with no deferral, so the settle
+  // below is just as safe for them. No new document is loaded,
   // so the load state above resolves at once, from the sign-in page's own load
   // event, while the push's RSC fetch, the refresh and any server redirect from
   // the landing route are still in flight. The caller's `goto` then races them
