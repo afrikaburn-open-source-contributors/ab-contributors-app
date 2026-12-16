@@ -111,6 +111,12 @@ Additive migration `0031_announcements_and_direct_messages`:
 - Email digest *bodies* for DMs (notification seam only)
 - Group chats (1:1 only in this port)
 
+_[Spec 14](14-camp-teams-and-team-chat.md) (in review) adds camp teams
+(`COMM-013`, `COMM-014`, partly `COMM-016`) and one group chat per team,
+built on these direct messages (migration `0040` adds `conversations.kind`
+`direct` or `team`). Direct-message rules and the `pair_key` unique
+constraint are unchanged; the direct-message paths refuse a team chat's id._
+
 ## Acceptance
 
 - Gate: `pnpm -w exec turbo run lint typecheck test build` for touched workspaces

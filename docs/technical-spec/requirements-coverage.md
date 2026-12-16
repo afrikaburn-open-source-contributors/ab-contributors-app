@@ -181,6 +181,17 @@ part, COMM-010 (a call link per meeting, not from a directory); meeting
 notices are in-app only and ignore contact settings (COMM-018 is left as a
 product call). This section's marks are updated when Spec 13 is approved.
 
+**Spec 14 (in review).** [Spec 14](../specifications/14-camp-teams-and-team-chat.md)
+ports source `7752fce` (migrations `0040`, `0041`): the camp's shift teams
+become camp teams with a page each, team leads, open or leads-add joining,
+and one in-app group chat per team. It claims COMM-014 and, in part,
+COMM-008, COMM-012, COMM-013 and COMM-016; COMM-015 (friend groups) and
+COMM-020 stay unbuilt. When it merges, "There are no group threads" under
+COMM-008 and "custom project roles are the only grouping mechanism" under
+COMM-013–016 no longer hold. A lead can add a member to a team and its chat
+whatever their contact setting (COMM-018 is left as a product call). This
+section's marks are updated when Spec 14 is approved.
+
 ## 5. Camper statistics 🚧
 
 **Requirement IDs:** 🚧 STATS-017, STATS-018, STATS-019, STATS-022, STATS-024, STATS-025 · ❌ STATS-001–STATS-016, STATS-020, STATS-021, STATS-023, STATS-026–STATS-031 _(Requirements §5 — distinct from the org-facing status board, [`17-org-status-board.md`](17-org-status-board.md))_
