@@ -562,7 +562,7 @@ function ShiftsSection({
                     </div>
                     <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">
                       {t.filled} of {t.spots}
-                      <span className="sm:hidden"> filled</span>
+                      <span className="sm:sr-only"> filled</span>
                     </span>
                   </li>
                 );
