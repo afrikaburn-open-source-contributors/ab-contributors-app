@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #109; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `WAP-001`, `WAP-003`, `WAP-004`, `WAP-005`, `WAP-007`, `WAP-008`, `WAP-009`, `WAP-015`; partial: `WAP-006` (one pass per member per list; a person on two projects' lists is shown, not prevented), `WAP-011` / `WAP-012` (build and strike are recorded on the pass, not used as an eligibility rule), `WAP-014` (arrival is recorded on the pass; it is the approved one only while the list stays unchanged), `CORE-005`, `CREATIVE-014` (the request moves from the registration form to a Passes page), `STATS-030` / `STATS-031` (lead's Passes tile only); changes the surface of `REG-018` (see Implementation gaps) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |
@@ -271,8 +271,8 @@ Requirements. These are review notes; they do **not** change Behaviour above.
   removes the count from those forms and the camp wizard and moves the ask to
   the Passes page. Requirements lists WAP needs under the registration
   submission (`REG-018`) and previous-year records (`PREVYR-022`). Spec 01
-  section 3 and `docs/technical-spec/19-creative-projects.md` need an
-  amendment line, or the reviewer keeps the form field (the source marks its
+  section 3 and `docs/technical-spec/19-creative-projects.md` are amended in
+  this PR; the reviewer may instead keep the form field (the source marks its
   removal as a default its owner may reverse).
 - **Open (`WAP-006`):** Requirements says "Prevent duplicate allocations". The
   code prevents a duplicate within one list but only shows a person who is on

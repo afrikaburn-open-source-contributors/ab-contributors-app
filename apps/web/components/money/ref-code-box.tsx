@@ -38,6 +38,9 @@ export function RefCodeBox({ code }: { code: string }) {
           )}
           {copied ? "Copied" : "Copy"}
         </Button>
+        <span role="status" className="sr-only">
+          {copied ? "Ref code copied" : ""}
+        </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         Use it as the reference on every EFT, so the camp can tell the money is

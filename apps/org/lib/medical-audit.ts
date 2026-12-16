@@ -206,8 +206,9 @@ export interface AuditTrailRow {
  * id, every console rank can open `/registrations/[id]/members/[userId]`, and
  * the row only exists when the subject HAS notes — so leaving them in would let
  * an engineer walk the trail and resolve a list of burners who have disclosed a
- * health condition. Everything else in the trail is org activity and reads
- * normally.
+ * health condition. The camp-private member-records rows are withheld from
+ * every caller, whatever the rank. Everything else in the trail is org
+ * activity and reads normally.
  */
 export async function getAuditTrail(
   actor: OrgActor,

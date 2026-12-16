@@ -15,7 +15,6 @@ import {
 } from "@quagga/ui/components/card";
 import { Textarea } from "@quagga/ui/components/textarea";
 import { toast } from "@quagga/ui/components/toast";
-import { cn } from "@quagga/ui/lib/utils";
 import {
   EXPORT_REFUSED,
   exportFilenameFrom,
@@ -50,17 +49,12 @@ export type PrivateNoteItem = PrivateNoteItemView;
 
 const NUMBER = new Intl.NumberFormat("en-GB");
 
-/** "50 / 2,000", red past the cap. */
-function CharCount({ length }: { length: number }) {
-  const over = length > MEMBER_NOTE_MAX;
+/** "50 / 2,000". Never past the cap: both fields set `maxLength`. Not a
+ * live region: the field it counts points at it with `aria-describedby`, so
+ * it is read on focus, not after every keystroke. */
+function CharCount({ id, length }: { id: string; length: number }) {
   return (
-    <span
-      className={cn(
-        "text-xs tabular-nums",
-        over ? "text-destructive" : "text-muted-foreground",
-      )}
-      aria-live="polite"
-    >
+    <span id={id} className="text-xs tabular-nums text-muted-foreground">
       {NUMBER.format(length)} / {NUMBER.format(MEMBER_NOTE_MAX)}
     </span>
   );
@@ -86,19 +80,41 @@ function AuthorInitials({ name }: { name: string }) {
 function NoteRow({
   slug,
   note,
+  audienceId,
   edit,
   remove,
+  onDeleted,
 }: {
   slug: string;
   note: PrivateNoteItem;
+  /** The card's audience line, which the edit field is described by too. */
+  audienceId: string;
   edit: MemberNoteAction;
   remove: MemberNoteAction;
+  /** Moves focus off this row once its note is gone. */
+  onDeleted: () => void;
 }) {
   const router = useRouter();
   const [mode, setMode] = React.useState<"view" | "edit" | "confirm">("view");
+  // Every mode change unmounts the focused control, so say where focus goes
+  // once the row has rendered in its new mode (WCAG 2.4.3). Edit mode needs
+  // nothing: its textarea takes focus itself.
+  const focusNext = React.useRef<"edit" | "delete" | "confirm" | null>(null);
+  const editButtonRef = React.useRef<HTMLButtonElement>(null);
+  const deleteButtonRef = React.useRef<HTMLButtonElement>(null);
+  const confirmCancelRef = React.useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = React.useState(note.body);
   const [isPending, startTransition] = React.useTransition();
   const editId = React.useId();
+  const editCountId = React.useId();
+
+  React.useEffect(() => {
+    const target = focusNext.current;
+    focusNext.current = null;
+    if (target === "edit") editButtonRef.current?.focus();
+    else if (target === "delete") deleteButtonRef.current?.focus();
+    else if (target === "confirm") confirmCancelRef.current?.focus();
+  }, [mode]);
 
   function save() {
     startTransition(async () => {
@@ -107,6 +123,7 @@ function NoteRow({
       );
       if (result.ok) {
         toast.success("Note saved");
+        focusNext.current = "edit";
         setMode("view");
         router.refresh();
       } else {
@@ -122,9 +139,11 @@ function NoteRow({
       );
       if (result.ok) {
         toast.success("Note deleted");
+        onDeleted();
         router.refresh();
       } else {
         toast.error(result.error);
+        focusNext.current = "delete";
       }
       setMode("view");
     });
@@ -164,16 +183,18 @@ function NoteRow({
               value={draft}
               maxLength={MEMBER_NOTE_MAX}
               onChange={(e) => setDraft(e.target.value)}
+              aria-describedby={`${editCountId} ${audienceId}`}
               autoFocus
             />
             <div className="flex items-center justify-between gap-2">
-              <CharCount length={draft.length} />
+              <CharCount id={editCountId} length={draft.length} />
               <span className="flex gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     setDraft(note.body);
+                    focusNext.current = "edit";
                     setMode("view");
                   }}
                   disabled={isPending}
@@ -219,9 +240,13 @@ function NoteRow({
                   {isPending ? "Deleting…" : "Delete"}
                 </Button>
                 <Button
+                  ref={confirmCancelRef}
                   variant="ghost"
                   size="sm"
-                  onClick={() => setMode("view")}
+                  onClick={() => {
+                    focusNext.current = "delete";
+                    setMode("view");
+                  }}
                   disabled={isPending}
                 >
                   Cancel
@@ -232,6 +257,7 @@ function NoteRow({
                 <div className="flex items-center gap-1 sm:shrink-0">
                   {note.canEdit && (
                     <Button
+                      ref={editButtonRef}
                       variant="ghost"
                       size="sm"
                       onClick={() => setMode("edit")}
@@ -243,10 +269,14 @@ function NoteRow({
                   )}
                   {note.canDelete && (
                     <Button
+                      ref={deleteButtonRef}
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:text-destructive"
-                      onClick={() => setMode("confirm")}
+                      onClick={() => {
+                        focusNext.current = "confirm";
+                        setMode("confirm");
+                      }}
                       aria-label={`Delete note by ${note.authorName}, ${note.dateLabel}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden />
@@ -382,6 +412,10 @@ export function PrivateNotesCard({
   const [isPending, startTransition] = React.useTransition();
   const fieldId = React.useId();
   const audienceId = React.useId();
+  const countId = React.useId();
+  // Where focus lands after a delete: the row it was on is going away, and
+  // with the last note so is the list, so focus the region holding either.
+  const notesRef = React.useRef<HTMLDivElement>(null);
 
   function add(e: React.FormEvent) {
     e.preventDefault();
@@ -431,7 +465,7 @@ export function PrivateNotesCard({
             maxLength={MEMBER_NOTE_MAX}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Something the camp's leads should know"
-            aria-describedby={audienceId}
+            aria-describedby={`${audienceId} ${countId}`}
           />
           <p
             id={audienceId}
@@ -441,7 +475,7 @@ export function PrivateNotesCard({
             {MEMBER_NOTES_AUDIENCE_NOTE}
           </p>
           <div className="flex items-center justify-between gap-2">
-            <CharCount length={draft.length} />
+            <CharCount id={countId} length={draft.length} />
             <Button
               type="submit"
               size="sm"
@@ -452,33 +486,37 @@ export function PrivateNotesCard({
           </div>
         </form>
 
-        {notes.length === 0 ? (
-          <div className="mt-2 flex flex-col items-center gap-1 rounded-lg bg-muted/40 px-4 py-6 text-center">
-            <NotebookPen
-              className="h-5 w-5 text-muted-foreground"
-              aria-hidden
-            />
-            <p className="text-sm font-semibold">No notes yet</p>
-            <p className="text-xs text-muted-foreground">
-              Notes added here show newest first.
-            </p>
-          </div>
-        ) : (
-          <ul
-            className="flex flex-col divide-y divide-border border-t border-border"
-            aria-label={`Private notes about ${subjectName}`}
-          >
-            {notes.map((note) => (
-              <NoteRow
-                key={note.id}
-                slug={camp.slug}
-                note={note}
-                edit={actions.edit}
-                remove={actions.remove}
+        <div ref={notesRef} tabIndex={-1} className="outline-none">
+          {notes.length === 0 ? (
+            <div className="mt-2 flex flex-col items-center gap-1 rounded-lg bg-muted/40 px-4 py-6 text-center">
+              <NotebookPen
+                className="h-5 w-5 text-muted-foreground"
+                aria-hidden
               />
-            ))}
-          </ul>
-        )}
+              <p className="text-sm font-semibold">No notes yet</p>
+              <p className="text-xs text-muted-foreground">
+                Notes added here show newest first.
+              </p>
+            </div>
+          ) : (
+            <ul
+              className="flex flex-col divide-y divide-border border-t border-border"
+              aria-label={`Private notes about ${subjectName}`}
+            >
+              {notes.map((note) => (
+                <NoteRow
+                  key={note.id}
+                  slug={camp.slug}
+                  note={note}
+                  audienceId={audienceId}
+                  edit={actions.edit}
+                  remove={actions.remove}
+                  onDeleted={() => notesRef.current?.focus()}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

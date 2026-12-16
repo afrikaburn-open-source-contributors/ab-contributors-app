@@ -60,8 +60,9 @@ export async function loadAnnouncementsContext(
   if (
     !sender ||
     !canComposeCampAnnouncements(sender.perms, sender.teams.ledTeamIds)
-  )
+  ) {
     notFound();
+  }
   return { kind: "ready", user, edition, camp, sender };
 }
 
@@ -138,13 +139,17 @@ export async function composerData(
 
   const teamsByUser = teamIdsByUser(campTeams.seats);
 
+  // A teams-only sender never sees the role picker: send them no camp roles
+  // and no member's role ids.
   return {
-    roles: roles.map((r) => ({ id: r.id, name: r.name })),
+    roles: teamsOnly ? [] : roles.map((r) => ({ id: r.id, name: r.name })),
     teams: offeredTeams.map((t) => ({ id: t.id, name: t.name })),
     members: members.map((m) => ({
-      roleIds: (assignments.get(m.membershipId) ?? [])
-        .filter((a) => a.consent === "accepted")
-        .map((a) => a.projectRoleId),
+      roleIds: teamsOnly
+        ? []
+        : (assignments.get(m.membershipId) ?? [])
+            .filter((a) => a.consent === "accepted")
+            .map((a) => a.projectRoleId),
       teamIds: teamsByUser.get(m.userId) ?? [],
     })),
     scope: {

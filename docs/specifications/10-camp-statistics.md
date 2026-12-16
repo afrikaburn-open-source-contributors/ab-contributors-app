@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #110; `implemented` when the feature work merges |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `STATS-017`, `STATS-018`, `STATS-019`, `STATS-022`, `STATS-023`, `STATS-024`, `STATS-025`, `STATS-026`, `STATS-027`, `STATS-030`, `STATS-031`, `STATS-011`; partial: `STATS-001` (a count of the bio's attended years, only where the viewer may see that field), `STATS-002` (the year the member joined, not a number of years), `STATS-003` (shift spots held on a day that has passed; there is no attendance record), `STATS-005` / `STATS-006` (this edition's plans only, no history), `STATS-007` (shifts held on this camp in earlier editions only), `STATS-013` (this camp's pass lists only), `STATS-014` (roles held now, not roles held before), `STATS-015` (the bio's skills list); theme camps only |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |

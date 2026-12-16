@@ -469,7 +469,7 @@ export function buildMemberNotesExport(input: {
 function fileSlug(value: string, fallback: string): string {
   const slug = value
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")

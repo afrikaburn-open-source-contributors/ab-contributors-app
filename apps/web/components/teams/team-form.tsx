@@ -85,6 +85,8 @@ export function TeamForm({
   );
   const [leads, setLeads] = React.useState<Set<string>>(initialLeads);
   const [error, setError] = React.useState<string | null>(null);
+  const [nameError, setNameError] = React.useState<string | null>(null);
+  const nameRef = React.useRef<HTMLInputElement>(null);
   const [confirmArchive, setConfirmArchive] = React.useState(false);
   const [pending, startTransition] = React.useTransition();
 
@@ -98,8 +100,11 @@ export function TeamForm({
   function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    setNameError(null);
     if (!name.trim()) {
-      setError("Give the team a name.");
+      // Shown under the field and tied to it; focus moves there so it is read.
+      setNameError("Give the team a name.");
+      nameRef.current?.focus();
       return;
     }
     startTransition(async () => {
@@ -182,9 +187,12 @@ export function TeamForm({
 
   return (
     <form className="flex flex-col gap-5" onSubmit={submit} noValidate>
-      <Field label="Team name" htmlFor="team-name" required>
+      <Field label="Team name" htmlFor="team-name" required error={nameError}>
         <Input
+          ref={nameRef}
           id="team-name"
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={nameError ? "team-name-error" : undefined}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={TEAM_NAME_MAX}
@@ -240,6 +248,7 @@ export function TeamForm({
             Team leads
           </span>
           <div
+            role="group"
             className="flex flex-wrap items-center gap-2"
             aria-labelledby="team-leads-label"
           >
@@ -298,6 +307,7 @@ export function TeamForm({
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium">Team leads (optional)</span>
           <PeoplePicker
+            groupLabel="Team leads"
             people={leadCandidates}
             selected={leads}
             onChange={(next) => {

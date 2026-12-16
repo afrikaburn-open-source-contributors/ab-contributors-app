@@ -3,7 +3,7 @@
 | Field                  | Value |
 | ---------------------- | ----- |
 | **Category**           | Product |
-| **Doc status**         | `in review`, reviewed as a Spec in this PR; `approved` before merge; `implemented` when the feature work merges. **Must not merge until Decision 011 is accepted**, and `AGENTS.md` and `docs/roadmap.md` principle 5 are updated through that decision; it also touches Decision 016's "rejected for 2027" alternative and the out-of-scope line of `docs/technical-spec/21-gis-spatial-data-research.md` (see Implementation gaps) |
+| **Doc status**         | `approved` — reviewed and approved as a Spec in #112; `implemented` when the feature work merges. **Must not merge until Decision 011 is accepted**, and `AGENTS.md` and `docs/roadmap.md` principle 5 are updated through that decision; it also touches Decision 016's "rejected for 2027" alternative and the out-of-scope line of `docs/technical-spec/21-gis-spatial-data-research.md` (see Implementation gaps) |
 | **Normative language** | RFC 2119 / RFC 8174 applies |
 | **Requirement IDs**    | `CORE-008`, `LAYOUT-001`–`LAYOUT-039`, `LAYOUT-043`, `TENT-001`–`TENT-003`, `TENT-005`–`TENT-010`, `TENT-013`, `TENT-014`, `TENT-016`–`TENT-027`, `TENT-029`, `REG-012`, `PREVYR-005`; partial: `LAYOUT-040` (a free-text label only), `TENT-004` (the rigging zone is the structure's clearance halo outside its covered area), `TENT-028` (a blocked walkway only), `ERF-002` (the camp's own plot size, not an allocated erf), `PREVYR-011` (layout snapshots only), `CORE-007`, `RELEASE-014`–`RELEASE-016`, `SEC-016` (create, carry-forward and pin are audited; saves are not) |
 | **Owner / Updated**    | Repo maintainers, 2026-12-16 |

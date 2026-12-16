@@ -113,14 +113,21 @@ export async function meetingFormData(
     )
     .map((t) => ({ id: t.id, name: t.name }));
   const teamsByUser = teamIdsByUser(seats);
-  const roles = access.roles
-    .filter((r) => r.kind !== "officer" && r.kind !== "baseline")
-    .map((r) => ({ id: r.id, name: r.name }));
+  // A team lead without `schedule_meetings` can only pick teams: send them
+  // no camp roles and no member's role ids.
+  const campWide = access.canScheduleCampWide;
+  const roles = campWide
+    ? access.roles
+        .filter((r) => r.kind !== "officer" && r.kind !== "baseline")
+        .map((r) => ({ id: r.id, name: r.name }))
+    : [];
   const members = (camp?.members ?? []).map((m) => ({
     role: m.role,
-    roleIds: (assignments.get(m.membershipId) ?? [])
-      .filter((a) => a.consent === "accepted")
-      .map((a) => a.projectRoleId),
+    roleIds: campWide
+      ? (assignments.get(m.membershipId) ?? [])
+          .filter((a) => a.consent === "accepted")
+          .map((a) => a.projectRoleId)
+      : [],
     teamIds: teamsByUser.get(m.userId) ?? [],
   }));
   return { roles, teams, members };

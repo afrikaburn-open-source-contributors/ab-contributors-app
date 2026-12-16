@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import {
   boundaryDimensions,
   findCatalogEntry,
+  formatMetres,
   formatPlotSize,
   getLayoutCatalog,
   layoutObjectName,
@@ -47,11 +48,6 @@ export const dynamic = "force-dynamic";
 const ParamsSchema = z.object({ slug: z.string().min(1).max(200) });
 
 type AnyObject = LayoutObject | NestedLayoutObject;
-
-/** Metres to one decimal, always shown, with the unit. */
-function metres(v: number): string {
-  return `${(Math.round(v * 10) / 10).toFixed(1)} m`;
-}
 
 /** One area's objects as a table: name, kind, size, centre and rotation. */
 function ObjectTable({
@@ -102,7 +98,7 @@ function ObjectTable({
               <td className="py-1.5 pr-3">{e?.label ?? o.catalogKey}</td>
               <td className="py-1.5 pr-3 font-mono text-xs">{planDims(o)}</td>
               <td className="py-1.5 pr-3 font-mono text-xs">
-                {metres(o.centre[0])}, {metres(o.centre[1])}
+                {formatMetres(o.centre[0])}, {formatMetres(o.centre[1])}
               </td>
               <td className="py-1.5 font-mono text-xs">
                 {o.shape === "circle" ? "—" : `${Math.round(o.rotationDeg)}°`}

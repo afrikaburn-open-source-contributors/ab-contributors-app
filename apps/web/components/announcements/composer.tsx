@@ -179,6 +179,10 @@ export function AnnouncementComposer({
   if (!mayRequireAck && presentation === "acknowledge") {
     setPresentation("feed");
   }
+  // Why a control is greyed, shown as text: a disabled button's `title` is
+  // never reached by keyboard, touch or screen reader users.
+  const someTeamsGreyed = teams.some((t) => !targetableTeams.has(t.id));
+  const ackTeamsHint = !mayRequireAck && mode === "teams";
   const teamNames = chosenTeamNames(teams, teamIds);
   const base = `/camps/${slug}/announcements`;
 
@@ -310,7 +314,11 @@ export function AnnouncementComposer({
               )}
             </p>
           ) : (
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div
+              className="flex flex-col gap-2 sm:flex-row"
+              role="group"
+              aria-label="Who it goes to"
+            >
               {(teams.length > 0
                 ? (["everyone", "roles", "teams"] as const)
                 : (["everyone", "roles"] as const)
@@ -374,6 +382,9 @@ export function AnnouncementComposer({
               onValueChange={setTeamIds}
               className="flex-wrap justify-start"
               aria-label="Teams"
+              aria-describedby={
+                someTeamsGreyed ? "announcement-teams-hint" : undefined
+              }
             >
               {teams.map((t) => (
                 <ToggleGroupItem
@@ -390,6 +401,14 @@ export function AnnouncementComposer({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+          )}
+          {mode === "teams" && someTeamsGreyed && (
+            <p
+              id="announcement-teams-hint"
+              className="text-sm text-muted-foreground"
+            >
+              Greyed teams: you can only send to the teams you lead.
+            </p>
           )}
           <p className="text-sm text-muted-foreground">
             Reaches about{" "}
@@ -420,10 +439,9 @@ export function AnnouncementComposer({
               type="button"
               aria-pressed={presentation === "acknowledge"}
               disabled={!mayRequireAck}
-              title={
-                !mayRequireAck && mode === "teams"
-                  ? "Only for the teams you lead"
-                  : undefined
+              title={ackTeamsHint ? "Only for the teams you lead" : undefined}
+              aria-describedby={
+                ackTeamsHint ? "announcement-ack-hint" : undefined
               }
               onClick={() => setPresentation("acknowledge")}
               className={optionButton(presentation === "acknowledge")}
@@ -437,6 +455,14 @@ export function AnnouncementComposer({
               </span>
             </button>
           </div>
+          {ackTeamsHint && (
+            <p
+              id="announcement-ack-hint"
+              className="text-sm text-muted-foreground"
+            >
+              Must acknowledge is only for the teams you lead.
+            </p>
+          )}
         </div>
 
         <AckRow

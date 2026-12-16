@@ -146,7 +146,8 @@ test.describe("camp layout — the read-only plan", () => {
 
     // The plan, drawn, with its list — and no warning anywhere on it.
     await expect(member.getByText(/read-only/i).first()).toBeVisible();
-    const plan = member.getByRole("img", {
+    // A group, not an image: its covered areas carry "open" links.
+    const plan = member.getByRole("group", {
       name: "The whole camp, drawn to scale",
     });
     await expect(plan).toBeVisible();

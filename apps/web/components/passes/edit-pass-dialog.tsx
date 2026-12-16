@@ -86,7 +86,8 @@ export function EditPassDialog({
     setError(null);
   }
 
-  function save() {
+  function save(e: React.FormEvent) {
+    e.preventDefault();
     setError(null);
     startTransition(async () => {
       const result = await updatePassAction({
@@ -137,84 +138,86 @@ export function EditPassDialog({
             here shows as edited.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label="Arrival"
-            htmlFor={`${id}-arrival`}
-            help={`Roster: ${wapDateLabel(pass.plan?.arrivalDate ?? null)}`}
-          >
-            <Input
-              id={`${id}-arrival`}
-              type="date"
-              min={window?.earliest}
-              max={window?.latest}
-              value={arrival}
-              onChange={(e) => setArrival(e.target.value)}
-              aria-describedby={`${id}-arrival-help`}
-            />
-          </Field>
-          <Field
-            label="Departure"
-            htmlFor={`${id}-departure`}
-            help={`Roster: ${wapDateLabel(pass.plan?.departureDate ?? null)}`}
-          >
-            <Input
-              id={`${id}-departure`}
-              type="date"
-              min={window?.earliest}
-              max={window?.latest}
-              value={departure}
-              onChange={(e) => setDeparture(e.target.value)}
-              aria-describedby={`${id}-departure-help`}
-            />
-          </Field>
-          <Field label="Build" htmlFor={`${id}-build`}>
-            <Select value={build} onValueChange={(v) => setBuild(v as Tri)}>
-              <SelectTrigger id={`${id}-build`} aria-label="Build">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="plan">
-                  {planWord(pass.plan?.joiningBuild)}
-                </SelectItem>
-                <SelectItem value="yes">Yes</SelectItem>
-                <SelectItem value="no">No</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Strike" htmlFor={`${id}-strike`}>
-            <Select value={strike} onValueChange={(v) => setStrike(v as Tri)}>
-              <SelectTrigger id={`${id}-strike`} aria-label="Strike">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="plan">
-                  {planWord(pass.plan?.joiningStrike)}
-                </SelectItem>
-                <SelectItem value="yes">Yes</SelectItem>
-                <SelectItem value="no">No</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setOpen(false)}
-            disabled={pending}
-          >
-            Cancel
-          </Button>
-          <Button type="button" onClick={save} disabled={pending}>
-            {pending ? "Saving…" : "Save"}
-          </Button>
-        </DialogFooter>
+        <form onSubmit={save} className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Arrival"
+              htmlFor={`${id}-arrival`}
+              help={`Roster: ${wapDateLabel(pass.plan?.arrivalDate ?? null)}`}
+            >
+              <Input
+                id={`${id}-arrival`}
+                type="date"
+                min={window?.earliest}
+                max={window?.latest}
+                value={arrival}
+                onChange={(e) => setArrival(e.target.value)}
+                aria-describedby={`${id}-arrival-help`}
+              />
+            </Field>
+            <Field
+              label="Departure"
+              htmlFor={`${id}-departure`}
+              help={`Roster: ${wapDateLabel(pass.plan?.departureDate ?? null)}`}
+            >
+              <Input
+                id={`${id}-departure`}
+                type="date"
+                min={window?.earliest}
+                max={window?.latest}
+                value={departure}
+                onChange={(e) => setDeparture(e.target.value)}
+                aria-describedby={`${id}-departure-help`}
+              />
+            </Field>
+            <Field label="Build" htmlFor={`${id}-build`}>
+              <Select value={build} onValueChange={(v) => setBuild(v as Tri)}>
+                <SelectTrigger id={`${id}-build`} aria-label="Build">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="plan">
+                    {planWord(pass.plan?.joiningBuild)}
+                  </SelectItem>
+                  <SelectItem value="yes">Yes</SelectItem>
+                  <SelectItem value="no">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Strike" htmlFor={`${id}-strike`}>
+              <Select value={strike} onValueChange={(v) => setStrike(v as Tri)}>
+                <SelectTrigger id={`${id}-strike`} aria-label="Strike">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="plan">
+                    {planWord(pass.plan?.joiningStrike)}
+                  </SelectItem>
+                  <SelectItem value="yes">Yes</SelectItem>
+                  <SelectItem value="no">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

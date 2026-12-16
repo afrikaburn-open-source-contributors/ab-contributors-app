@@ -10,7 +10,8 @@ import { z } from "zod";
 // person a note is about belongs to that camp — is decided server-side from
 // the session and the database, never from the payload.
 
-/** A note's longest body, in characters (the DB CHECK says the same). */
+/** A note's longest body, in characters. Zod enforces it here; the DB only
+ * bounds the ciphertext the body is stored as (migration 0043). */
 export const MEMBER_NOTE_MAX = 2000;
 
 const Slug = z.string().min(1).max(200);

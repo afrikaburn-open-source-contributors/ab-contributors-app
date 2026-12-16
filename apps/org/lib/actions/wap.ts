@@ -487,6 +487,7 @@ export async function approveWapList(
           wapListApprovedAt: now,
           wapListApprovedSnapshot: snapshot,
           wapListReturnNote: null,
+          updatedAt: now,
         })
         .where(
           and(
@@ -533,14 +534,16 @@ export async function returnWapList(
       const registration = await lockRegistration(tx, input.registrationId);
       const decision = decideWapReturn(registration.listStatus, input.note);
       if (!decision.ok) refuse(decision.reason);
+      const now = new Date();
 
       const updated = await tx
         .update(schema.registrations)
         .set({
           wapListStatus: "returned",
-          wapListReviewedAt: new Date(),
+          wapListReviewedAt: now,
           wapListReviewedByUserId: session.dbUserId,
           wapListReturnNote: input.note,
+          updatedAt: now,
         })
         .where(
           and(

@@ -50,7 +50,11 @@ import {
   extinguisherEstimate,
 } from "@quagga/core";
 import { footprintRing, inflate, SNAP_LENGTH_M, type Vec } from "@quagga/geo";
-import type { LayoutDocument, LayoutObject } from "@quagga/types";
+import {
+  LAYOUT_MAX_OBJECTS,
+  type LayoutDocument,
+  type LayoutObject,
+} from "@quagga/types";
 import {
   addObject,
   canAddObject,
@@ -285,7 +289,7 @@ export function CampLayoutEditor({
   const addEntry = useCallback(
     (entry: LayoutCatalogEntry, at?: Vec) => {
       if (!canAddObject(doc)) {
-        setNotice("A layout holds at most 400 objects.");
+        setNotice(`A layout holds at most ${LAYOUT_MAX_OBJECTS} objects.`);
         return;
       }
       const dims = boundaryDimensions(current.boundary);
@@ -322,7 +326,7 @@ export function CampLayoutEditor({
       commit(() => r.doc);
       setSelectedId(r.id);
     } else {
-      setNotice("A layout holds at most 400 objects.");
+      setNotice(`A layout holds at most ${LAYOUT_MAX_OBJECTS} objects.`);
     }
   };
 
@@ -538,7 +542,10 @@ export function CampLayoutEditor({
       case "pending":
       case "saving":
         return (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-sm font-medium">
+          <span
+            aria-hidden
+            className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-sm font-medium"
+          >
             <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
             Saving…
           </span>
@@ -569,8 +576,10 @@ export function CampLayoutEditor({
             from the palette onto the plot.
           </p>
         </div>
-        <div className="flex flex-col items-end gap-1.5" aria-live="polite">
-          {saveChip}
+        <div className="flex flex-col items-end gap-1.5">
+          {/* Only the chip is live, so an autosave announces "Saved" or "Not
+              saved" and not the version line; "Saving…" is hidden from it. */}
+          <div role="status">{saveChip}</div>
           <p className="text-xs text-muted-foreground">
             Last saved {timeOf(lastSaved.at)}
             {lastSaved.by === null && lastSaved.version !== initial.version

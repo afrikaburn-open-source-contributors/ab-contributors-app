@@ -16,13 +16,13 @@ import {
   canArchiveTeam,
   canCreateTeam,
   canManageTeam,
+  canSeeArchivedTeam,
   canSeeCampTeams,
   decideAddTeamMember,
   decideJoinTeam,
   decideLeaveTeam,
   decideRemoveTeamMember,
   decideSetTeamLead,
-  isCampLeadRole,
   normalizeTeamName,
   publicMemberName,
   teamAddedNotification,
@@ -479,14 +479,13 @@ export async function listCampTeams(input: {
     camp.id,
     teams.map((t) => t.id),
   );
-  const campLead = isCampLeadRole(viewer.campRole);
   const items: TeamListItem[] = [];
   for (const t of teams) {
     const on = seats.filter((s) => s.teamId === t.id);
     const mine = on.find((s) => s.userId === input.viewerUserId);
     const seat = mine ? { isLead: mine.isLead } : null;
     const archived = t.archivedAt !== null;
-    if (archived && !campLead && !seat) continue;
+    if (archived && !canSeeArchivedTeam(viewer, seat)) continue;
     items.push({
       id: t.id,
       name: t.name,
@@ -568,7 +567,7 @@ export async function getCampTeam(input: {
     joinMode: team.joinMode,
     archived: team.archivedAt !== null,
   };
-  if (facts.archived && !isCampLeadRole(viewer.campRole) && !seat) return null;
+  if (facts.archived && !canSeeArchivedTeam(viewer, seat)) return null;
   const people = seats.map(personView).sort(byName);
   const [chat] = seat
     ? await db()

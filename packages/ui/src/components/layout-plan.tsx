@@ -233,12 +233,16 @@ export function LayoutPlan({
   const clipId = `${id}-clip`;
   const a = plan.areaBox;
   const hairline = variant === "thumb" ? 1.5 : 1;
+  // With "open" links on the covered areas the drawing is a group, not an
+  // image: an image's children are presentational, so its links would take
+  // focus with no role announced.
+  const hasLinks = openHref !== undefined && variant !== "thumb";
 
   return (
     <svg
       id={id}
       viewBox={`0 0 ${plan.width} ${plan.height}`}
-      role="img"
+      role={hasLinks ? "group" : "img"}
       aria-label={title}
       className={cn("block h-auto w-full select-none", className)}
       xmlns="http://www.w3.org/2000/svg"

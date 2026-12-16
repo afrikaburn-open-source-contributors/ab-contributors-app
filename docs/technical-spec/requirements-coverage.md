@@ -195,9 +195,12 @@ to 🚧; COMM-012 stays 🚧 with its gap description updated.
 ports source `f1b2232` (migration `0039`): camp meetings for the whole camp
 or chosen roles, with an https call link, agenda, notes, "who came" and an
 `.ics` download, plus a read-only camp calendar. It claims COMM-011 and, in
-part, COMM-010 (a call link per meeting, not from a directory); meeting
-notices are in-app only and ignore contact settings (COMM-018 is left as a
-product call). This section's marks are updated when Spec 13 is approved.
+part, COMM-010 (a call link per meeting, not from a directory). It touches
+COMM-012 (in-app notices when a meeting is scheduled, moved or cancelled;
+Spec 02 owns it) and SHIFT-019 (the calendar lists the viewer's own shifts;
+Spec 05 owns it). Meeting notices are in-app only and ignore contact settings
+(COMM-018 is left as a product call). This section's marks are updated when
+Spec 13 is approved.
 
 **Spec 14 (in review).** [Spec 14](../specifications/14-camp-teams-and-team-chat.md)
 ports source `7752fce` (migrations `0040`, `0041`): the camp's shift teams
@@ -354,7 +357,7 @@ Depends entirely on §11.
 lets a shade structure open as its own covered area where private tents are
 placed, with free-text labels only (no link to a member) and warnings for
 walkways, support poles, rigging zones and the covered area's edge. No
-auto-arrange or capacity estimate (`TENT-011`, `TENT-012`,
+auto-arrange or capacity estimate (`TENT-011`, `TENT-012`, `TENT-015`,
 `TENT-030`–`TENT-034`). Its Requirement IDs list which `TENT-*` IDs it meets.
 
 ## 13. AfrikaBurn map and erf placement ⚠️

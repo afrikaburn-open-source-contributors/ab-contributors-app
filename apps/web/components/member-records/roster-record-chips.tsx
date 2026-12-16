@@ -116,6 +116,7 @@ export function PossibleDuplicateChip({
   others: DuplicateCandidate[];
   dismiss: DismissDuplicateAction;
 }) {
+  const headingId = React.useId();
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -123,6 +124,7 @@ export function PossibleDuplicateChip({
           type="button"
           className="inline-flex items-center gap-1 rounded-full border border-warning/50 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="roster-possible-duplicate"
+          aria-label={`Possible duplicate: ${name}`}
         >
           <UsersRound className="h-3 w-3" aria-hidden />
           Possible duplicate
@@ -132,8 +134,12 @@ export function PossibleDuplicateChip({
       <PopoverContent
         align="start"
         className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3"
+        aria-labelledby={headingId}
       >
-        <p className="flex items-center gap-2 text-sm font-semibold">
+        <p
+          id={headingId}
+          className="flex items-center gap-2 text-sm font-semibold"
+        >
           <UsersRound className="h-4 w-4 text-warning" aria-hidden />
           Possible duplicate
         </p>
