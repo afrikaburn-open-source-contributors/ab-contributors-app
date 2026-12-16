@@ -310,7 +310,11 @@ export function AnnouncementComposer({
               )}
             </p>
           ) : (
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div
+              className="flex flex-col gap-2 sm:flex-row"
+              role="group"
+              aria-label="Who it goes to"
+            >
               {(teams.length > 0
                 ? (["everyone", "roles", "teams"] as const)
                 : (["everyone", "roles"] as const)
