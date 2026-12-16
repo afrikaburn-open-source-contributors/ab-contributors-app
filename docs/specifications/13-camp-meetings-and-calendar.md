@@ -154,8 +154,10 @@ boundary.
   changed (`meetingUpdateNotices`). People taken out of the audience hear
   nothing. A title, place, link, agenda or notes change tells nobody.
 - Cancelling tells everyone the meeting was for.
-- A notice holds the camp's name, the meeting title and its time and links to
-  the meeting page; never the call link, the place or the notes.
+- A notice holds the camp's name, the name of the person who scheduled,
+  moved or cancelled the meeting, the meeting title and its time (a move also
+  gives the old day and start) and links to the meeting page; never the call
+  link, the place or the notes.
 
 ### Camp calendar (`SHIFT-019`, touches)
 
