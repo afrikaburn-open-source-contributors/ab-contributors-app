@@ -445,12 +445,12 @@ function BuildStrikeSection({
         </div>
         {buildStrike.arrivalsByDay.length > 0 && (
           <div className="flex flex-col gap-3">
-            <h3
+            <h4
               id={ARRIVALS_HEADING_ID}
               className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
             >
               Arrivals per day
-            </h3>
+            </h4>
             <ArrivalsChart
               days={buildStrike.arrivalsByDay}
               headingId={ARRIVALS_HEADING_ID}
@@ -510,9 +510,9 @@ function ShiftsSection({
         </div>
 
         <div className="flex flex-col gap-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             By team
-          </h3>
+          </h4>
           <div className="overflow-hidden rounded-lg border border-border">
             <div
               className="hidden grid-cols-[minmax(8rem,12rem)_1fr_7rem_6rem] gap-4 bg-secondary/30 px-4 py-2 text-xs text-muted-foreground sm:grid"
@@ -573,9 +573,9 @@ function ShiftsSection({
 
         {next.days.length > 0 && (
           <div className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               Open in the next 7 days
-            </h3>
+            </h4>
             <ul className="grid gap-2 sm:grid-cols-3">
               {next.days.map((d) => (
                 <li key={d.date}>
