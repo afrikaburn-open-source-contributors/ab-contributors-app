@@ -59,6 +59,10 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_IDS: ${{ secrets.VERCEL_PROJECT_IDS }}
           HEAD_REF: ${{ github.event.pull_request.head.ref || inputs.head_ref }}
+          # Redeploy only this push's preview, never an older commit's.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # A manual run is usually to re-wire a branch, so always redeploy.
+          FORCE_REDEPLOY: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: |
           set -euo pipefail
           if [ -z "${NEON_API_KEY:-}" ] || [ -z "${NEON_PROJECT_ID:-}" ]; then

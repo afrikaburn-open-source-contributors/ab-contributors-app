@@ -1,7 +1,7 @@
 <!--
 TITLE: Conventional Commits with a workspace scope — see CONTRIBUTING.md.
     type(scope): imperative subject, lowercase, no full stop, <=72 chars
-Scopes: web · org · suppliers · core · db · ui · auth · types · e2e · repo
+Scopes: web · org · suppliers · core · db · ui · auth · types · geo · e2e · repo
 Template: chore — deps, CI, tooling, non-behaviour refactors.
 Prove: this is not a sneaky behaviour change.
 Requirements: Exempt only. Need Implements → feature/fix. Need Modifies → docs.
