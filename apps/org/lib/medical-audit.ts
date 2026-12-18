@@ -1,9 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, notInArray } from "drizzle-orm";
 import {
   canReadPersonalInformationIn,
   MEDICAL_VIEW_AUDIT_ACTION,
+  MEMBER_RECORDS_AUDIT_ACTIONS,
   publicMemberName,
   type MedicalAccessBasis,
   type OrgActor,
@@ -205,8 +206,9 @@ export interface AuditTrailRow {
  * id, every console rank can open `/registrations/[id]/members/[userId]`, and
  * the row only exists when the subject HAS notes — so leaving them in would let
  * an engineer walk the trail and resolve a list of burners who have disclosed a
- * health condition. Everything else in the trail is org activity and reads
- * normally.
+ * health condition. The camp-private member-records rows are withheld from
+ * every caller, whatever the rank. Everything else in the trail is org
+ * activity and reads normally.
  */
 export async function getAuditTrail(
   actor: OrgActor,
@@ -225,9 +227,16 @@ export async function getAuditTrail(
     .from(schema.auditEvents)
     .leftJoin(schema.users, eq(schema.users.id, schema.auditEvents.actorId))
     .where(
-      personal
-        ? undefined
-        : ne(schema.auditEvents.action, MEDICAL_VIEW_AUDIT_ACTION),
+      and(
+        // Camp-private: a camp's member-note rows never reach the console,
+        // for any rank (docs/specifications/16-member-notes-and-duplicate-hints.md).
+        notInArray(schema.auditEvents.action, [
+          ...MEMBER_RECORDS_AUDIT_ACTIONS,
+        ]),
+        personal
+          ? undefined
+          : ne(schema.auditEvents.action, MEDICAL_VIEW_AUDIT_ACTION),
+      ),
     )
     .orderBy(desc(schema.auditEvents.createdAt))
     .limit(limit);

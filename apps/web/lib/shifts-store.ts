@@ -13,7 +13,6 @@ import {
   normalizeTeamName,
   publicMemberName,
   SHIFT_AUDIT,
-  SHIFT_MAX_TEAMS,
   SHIFT_STARTER_TEAMS,
   shiftAssignedNotification,
   shiftCancelledNotification,
@@ -73,7 +72,8 @@ export type ShiftResult<T = object> =
 
 type Handle = Tx | ReturnType<typeof db>;
 
-const STALE = "That shift changed while you were looking — refresh and try again.";
+const STALE =
+  "That shift changed while you were looking — refresh and try again.";
 const MISSING = "That shift doesn't exist.";
 
 // --- Views -----------------------------------------------------------------
@@ -216,12 +216,21 @@ async function loadMembers(
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-/** The camp's shift teams, in the lead's order. */
-export async function listShiftTeams(groupId: string): Promise<ShiftTeamView[]> {
+/** The camp's live shift teams, in the lead's order. An archived team is off
+ * the list (docs/specifications/14-camp-teams-and-team-chat.md): no picker or filter offers it, and a
+ * shift already on one keeps its team name through the shift's own join. */
+export async function listShiftTeams(
+  groupId: string,
+): Promise<ShiftTeamView[]> {
   return db()
     .select({ id: schema.shiftTeams.id, name: schema.shiftTeams.name })
     .from(schema.shiftTeams)
-    .where(eq(schema.shiftTeams.groupId, groupId))
+    .where(
+      and(
+        eq(schema.shiftTeams.groupId, groupId),
+        isNull(schema.shiftTeams.archivedAt),
+      ),
+    )
     .orderBy(asc(schema.shiftTeams.sort), asc(schema.shiftTeams.createdAt));
 }
 
@@ -478,7 +487,9 @@ async function lockActor(
     membershipId: row.membershipId,
     userId: row.userId,
     role: row.role,
-    displayName: publicMemberName(row.username, { sanitizedAt: row.sanitizedAt }),
+    displayName: publicMemberName(row.username, {
+      sanitizedAt: row.sanitizedAt,
+    }),
   };
 }
 
@@ -674,21 +685,31 @@ function refused(reason: ShiftRefusal, roleName?: string | null) {
   return { ok: false as const, error: shiftRefusalMessage(reason, roleName) };
 }
 
-/** Is this team id one of THIS camp's teams? */
+/** Is this team id one of THIS camp's teams, and one a shift may be put on?
+ * An archived team is off the list, so a shift may not be newly put on it;
+ * a shift already on it (`currentTeamId`) keeps it through an edit. */
 async function teamBelongs(
   tx: Tx,
   groupId: string,
   teamId: string | null,
+  currentTeamId: string | null = null,
 ): Promise<boolean> {
   if (teamId === null) return true;
   const [t] = await tx
-    .select({ id: schema.shiftTeams.id })
+    .select({
+      id: schema.shiftTeams.id,
+      archivedAt: schema.shiftTeams.archivedAt,
+    })
     .from(schema.shiftTeams)
     .where(
-      and(eq(schema.shiftTeams.id, teamId), eq(schema.shiftTeams.groupId, groupId)),
+      and(
+        eq(schema.shiftTeams.id, teamId),
+        eq(schema.shiftTeams.groupId, groupId),
+      ),
     )
     .limit(1);
-  return !!t;
+  if (!t) return false;
+  return !t.archivedAt || teamId === currentTeamId;
 }
 
 /** Is this role id one of THIS camp's roles, and one a shift may require?
@@ -777,9 +798,16 @@ export async function updateShift(input: {
   const result = await withTransaction(async (tx): Promise<ShiftResult> => {
     const actor = await lockActor(tx, input.groupId, input.actorUserId);
     if (!mayManage(actor)) return refused("not_manager");
-    const locked = await lockShift(tx, input.groupId, input.edition.id, fields.id);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.edition.id,
+      fields.id,
+    );
     if (!locked) return { ok: false, error: MISSING };
-    if (!(await teamBelongs(tx, input.groupId, fields.teamId))) {
+    if (
+      !(await teamBelongs(tx, input.groupId, fields.teamId, locked.view.teamId))
+    ) {
       return { ok: false, error: "That team doesn't exist any more." };
     }
     if (!(await roleBelongs(tx, input.groupId, fields.requiredRoleId))) {
@@ -833,7 +861,8 @@ export async function updateShift(input: {
           actor!.displayName,
         );
         for (const a of locked.view.assignments) {
-          if (a.userId !== input.actorUserId) notices.push(toRow(a.userId, payload));
+          if (a.userId !== input.actorUserId)
+            notices.push(toRow(a.userId, payload));
         }
       }
     }
@@ -853,7 +882,12 @@ export async function deleteShift(input: {
   const result = await withTransaction(async (tx): Promise<ShiftResult> => {
     const actor = await lockActor(tx, input.groupId, input.actorUserId);
     if (!mayManage(actor)) return refused("not_manager");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     await tx
       .delete(schema.shifts)
@@ -876,7 +910,8 @@ export async function deleteShift(input: {
         actor!.displayName,
       );
       for (const a of locked.view.assignments) {
-        if (a.userId !== input.actorUserId) notices.push(toRow(a.userId, payload));
+        if (a.userId !== input.actorUserId)
+          notices.push(toRow(a.userId, payload));
       }
     }
     return { ok: true };
@@ -903,17 +938,26 @@ export async function assignToShift(input: {
       input.actorUserId,
       [input.membershipId],
     );
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const lockedTarget =
-      others.has(input.membershipId) || actor?.membershipId === input.membershipId;
-    const target = lockedTarget ? memberFactsFor(locked, input.membershipId) : null;
+      others.has(input.membershipId) ||
+      actor?.membershipId === input.membershipId;
+    const target = lockedTarget
+      ? memberFactsFor(locked, input.membershipId)
+      : null;
     const decision = decideAssign(
       locked.facts,
       mayManage(actor),
       target?.facts ?? null,
     );
-    if (!decision.ok) return refused(decision.reason, locked.view.requiredRoleName);
+    if (!decision.ok)
+      return refused(decision.reason, locked.view.requiredRoleName);
     await tx.insert(schema.shiftAssignments).values({
       shiftId: input.shiftId,
       membershipId: input.membershipId,
@@ -958,9 +1002,16 @@ export async function unassignFromShift(input: {
   const result = await withTransaction(async (tx): Promise<ShiftResult> => {
     const actor = await lockActor(tx, input.groupId, input.actorUserId);
     if (!mayManage(actor)) return refused("not_manager");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
-    const row = locked.view.assignments.find((a) => a.id === input.assignmentId);
+    const row = locked.view.assignments.find(
+      (a) => a.id === input.assignmentId,
+    );
     if (!row) return { ok: false, error: STALE };
     await tx
       .delete(schema.shiftAssignments)
@@ -1009,7 +1060,12 @@ export async function signUpForShift(input: {
   return withTransaction(async (tx): Promise<ShiftResult> => {
     // Their own membership locked before the shift: the clash check (M2).
     const { actor } = await lockParties(tx, input.groupId, input.userId);
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const me = actor ? memberFactsFor(locked, actor.membershipId) : null;
     const decision = decideSignUp(locked.facts, me?.facts ?? null);
@@ -1047,7 +1103,12 @@ export async function leaveShift(input: {
   return withTransaction(async (tx): Promise<ShiftResult> => {
     const actor = await lockActor(tx, input.groupId, input.userId);
     if (!actor) return refused("not_member");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const mine = heldAssignment(locked.facts, actor.membershipId);
     if (!mine) return refused("not_on_shift");
@@ -1075,7 +1136,12 @@ export async function offerShift(input: {
   return withTransaction(async (tx): Promise<ShiftResult> => {
     const actor = await lockActor(tx, input.groupId, input.userId);
     if (!actor) return refused("not_member");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const mine = heldAssignment(locked.facts, actor.membershipId);
     if (!mine) return refused("not_on_shift");
@@ -1102,7 +1168,12 @@ export async function withdrawHandOn(input: {
   return withTransaction(async (tx): Promise<ShiftResult> => {
     const actor = await lockActor(tx, input.groupId, input.userId);
     if (!actor) return refused("not_member");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const mine = heldAssignment(locked.facts, actor.membershipId);
     if (!mine) return refused("not_on_shift");
@@ -1131,11 +1202,19 @@ export async function handShiftTo(input: {
   const result = await withTransaction(async (tx): Promise<ShiftResult> => {
     // The holder AND the campmate it is handed to, locked before the shift: a
     // request is never left pointing at someone archived meanwhile (M1).
-    const { actor, others } = await lockParties(tx, input.groupId, input.userId, [
-      input.toMembershipId,
-    ]);
+    const { actor, others } = await lockParties(
+      tx,
+      input.groupId,
+      input.userId,
+      [input.toMembershipId],
+    );
     if (!actor) return refused("not_member");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const target =
       others.has(input.toMembershipId) ||
@@ -1147,7 +1226,8 @@ export async function handShiftTo(input: {
       actor.membershipId,
       target?.facts ?? null,
     );
-    if (!decision.ok) return refused(decision.reason, locked.view.requiredRoleName);
+    if (!decision.ok)
+      return refused(decision.reason, locked.view.requiredRoleName);
     const mine = heldAssignment(locked.facts, actor.membershipId)!;
     await tx
       .update(schema.shiftAssignments)
@@ -1189,7 +1269,12 @@ export async function respondToHandOn(input: {
     // Their own membership locked before the shift: the clash check (M2).
     const { actor } = await lockParties(tx, input.groupId, input.userId);
     if (!actor) return refused("not_member");
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const request = locked.view.assignments.find(
       (a) => a.handoverTo?.membershipId === actor.membershipId,
@@ -1205,7 +1290,10 @@ export async function respondToHandOn(input: {
         .where(
           and(
             eq(schema.shiftAssignments.id, request.id),
-            eq(schema.shiftAssignments.handoverToMembershipId, actor.membershipId),
+            eq(
+              schema.shiftAssignments.handoverToMembershipId,
+              actor.membershipId,
+            ),
           ),
         );
       if (ctx) {
@@ -1238,7 +1326,8 @@ export async function respondToHandOn(input: {
       if (decision.reason === "clash") {
         return {
           ok: false,
-          error: "You're on another shift at that time — hand that one on first.",
+          error:
+            "You're on another shift at that time — hand that one on first.",
         };
       }
       return refused(decision.reason);
@@ -1256,7 +1345,10 @@ export async function respondToHandOn(input: {
       .where(
         and(
           eq(schema.shiftAssignments.id, request.id),
-          eq(schema.shiftAssignments.handoverToMembershipId, actor.membershipId),
+          eq(
+            schema.shiftAssignments.handoverToMembershipId,
+            actor.membershipId,
+          ),
         ),
       )
       .returning({ id: schema.shiftAssignments.id });
@@ -1298,7 +1390,12 @@ export async function takeOfferedShift(input: {
   const result = await withTransaction(async (tx): Promise<ShiftResult> => {
     // Their own membership locked before the shift: the clash check (M2).
     const { actor } = await lockParties(tx, input.groupId, input.userId);
-    const locked = await lockShift(tx, input.groupId, input.editionId, input.shiftId);
+    const locked = await lockShift(
+      tx,
+      input.groupId,
+      input.editionId,
+      input.shiftId,
+    );
     if (!locked) return { ok: false, error: MISSING };
     const me = actor ? memberFactsFor(locked, actor.membershipId) : null;
     const decision = decideTakeOffered(
@@ -1326,7 +1423,9 @@ export async function takeOfferedShift(input: {
       }
       return refused(decision.reason);
     }
-    const from = locked.view.assignments.find((a) => a.id === input.assignmentId)!;
+    const from = locked.view.assignments.find(
+      (a) => a.id === input.assignmentId,
+    )!;
     const moved = await tx
       .update(schema.shiftAssignments)
       .set({
@@ -1348,7 +1447,10 @@ export async function takeOfferedShift(input: {
     if (camp) {
       const ctx = noticeContext(camp, locked.view);
       notices.push(
-        toRow(from.userId, shiftHandedOnNotification(ctx, actor!.displayName, "took")),
+        toRow(
+          from.userId,
+          shiftHandedOnNotification(ctx, actor!.displayName, "took"),
+        ),
       );
       const leads = shiftChangedHandsNotification(
         ctx,
@@ -1366,124 +1468,4 @@ export async function takeOfferedShift(input: {
   });
   if (result.ok) await notifyAfterCommit(notices);
   return result;
-}
-
-// --- Lead: teams --------------------------------------------------------------
-
-function isUniqueViolation(err: unknown): boolean {
-  let e: unknown = err;
-  for (let i = 0; i < 3 && e && typeof e === "object"; i++) {
-    if ((e as { code?: unknown }).code === "23505") return true;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return false;
-}
-
-const TEAM_TAKEN = "The camp already has a team with that name.";
-
-export async function addShiftTeam(input: {
-  actorUserId: string;
-  groupId: string;
-  name: string;
-}): Promise<ShiftResult<{ id: string }>> {
-  try {
-    return await withTransaction(async (tx) => {
-      const actor = await lockActor(tx, input.groupId, input.actorUserId);
-      if (!mayManage(actor)) return refused("not_manager");
-      // Serialise concurrent adds on the camp's own row: the memberships
-      // `FOR SHARE` above does not exclude a second lead, so without this two
-      // leads at 29 teams could both pass the cap check and insert.
-      // `FOR NO KEY UPDATE` conflicts with itself, which is all the cap check
-      // needs, and unlike `FOR UPDATE` it does not block foreign-key inserts
-      // elsewhere that reference the camp (they take only `FOR KEY SHARE`).
-      await tx
-        .select({ id: schema.groups.id })
-        .from(schema.groups)
-        .where(eq(schema.groups.id, input.groupId))
-        .for("no key update");
-      const [count] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(schema.shiftTeams)
-        .where(eq(schema.shiftTeams.groupId, input.groupId));
-      if ((count?.n ?? 0) >= SHIFT_MAX_TEAMS) {
-        return { ok: false, error: `A camp can have up to ${SHIFT_MAX_TEAMS} teams.` };
-      }
-      const [row] = await tx
-        .insert(schema.shiftTeams)
-        .values({
-          groupId: input.groupId,
-          name: input.name,
-          nameNormalized: normalizeTeamName(input.name),
-          sort: count?.n ?? 0,
-        })
-        .returning({ id: schema.shiftTeams.id });
-      // Adding a team is editing the list: a camp whose lead built their own
-      // list before opening Shifts must not have the starter list added on top.
-      await tx
-        .update(schema.groups)
-        .set({ shiftTeamsSeededAt: new Date() })
-        .where(
-          and(
-            eq(schema.groups.id, input.groupId),
-            isNull(schema.groups.shiftTeamsSeededAt),
-          ),
-        );
-      return { ok: true as const, id: row!.id };
-    });
-  } catch (err) {
-    if (isUniqueViolation(err)) return { ok: false, error: TEAM_TAKEN };
-    throw err;
-  }
-}
-
-export async function renameShiftTeam(input: {
-  actorUserId: string;
-  groupId: string;
-  teamId: string;
-  name: string;
-}): Promise<ShiftResult> {
-  try {
-    return await withTransaction(async (tx): Promise<ShiftResult> => {
-      const actor = await lockActor(tx, input.groupId, input.actorUserId);
-      if (!mayManage(actor)) return refused("not_manager");
-      const updated = await tx
-        .update(schema.shiftTeams)
-        .set({ name: input.name, nameNormalized: normalizeTeamName(input.name) })
-        .where(
-          and(
-            eq(schema.shiftTeams.id, input.teamId),
-            eq(schema.shiftTeams.groupId, input.groupId),
-          ),
-        )
-        .returning({ id: schema.shiftTeams.id });
-      if (!updated[0]) return { ok: false, error: "That team doesn't exist any more." };
-      return { ok: true };
-    });
-  } catch (err) {
-    if (isUniqueViolation(err)) return { ok: false, error: TEAM_TAKEN };
-    throw err;
-  }
-}
-
-/** Remove a team. Its shifts stay, with no team (FK SET NULL). */
-export async function removeShiftTeam(input: {
-  actorUserId: string;
-  groupId: string;
-  teamId: string;
-}): Promise<ShiftResult> {
-  return withTransaction(async (tx): Promise<ShiftResult> => {
-    const actor = await lockActor(tx, input.groupId, input.actorUserId);
-    if (!mayManage(actor)) return refused("not_manager");
-    const removed = await tx
-      .delete(schema.shiftTeams)
-      .where(
-        and(
-          eq(schema.shiftTeams.id, input.teamId),
-          eq(schema.shiftTeams.groupId, input.groupId),
-        ),
-      )
-      .returning({ id: schema.shiftTeams.id });
-    if (!removed[0]) return { ok: false, error: "That team doesn't exist any more." };
-    return { ok: true };
-  });
 }
