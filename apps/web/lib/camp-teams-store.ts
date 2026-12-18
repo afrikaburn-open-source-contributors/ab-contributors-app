@@ -698,12 +698,15 @@ export async function createCampTeam(
       // Serialise concurrent adds on the camp's own row: the memberships
       // `FOR SHARE` above (withTeamWrite) does not exclude a second lead, so
       // without this two leads at 29 teams could both pass the cap check and
-      // insert.
+      // insert. `FOR NO KEY UPDATE` conflicts with itself, which is all the
+      // cap check needs, and unlike `FOR UPDATE` it does not block foreign-key
+      // inserts elsewhere that reference the camp (they take only
+      // `FOR KEY SHARE`).
       await tx
         .select({ id: schema.groups.id })
         .from(schema.groups)
         .where(eq(schema.groups.id, camp.id))
-        .for("update");
+        .for("no key update");
       const [count] = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(schema.shiftTeams)

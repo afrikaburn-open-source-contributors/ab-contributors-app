@@ -303,3 +303,26 @@ Related: [requirements.md](requirements.md), [Decision 017](decisions-record/dec
 - Expected outcome: repo is the sole editable primary source; Specifications live under `docs/specifications/`.
 - Drift risk addressed: removes dual Superhuman/git authority.
 - Follow-up checks: terminology sweep across repo docs and PR templates.
+
+## 2026-12-13 - §19 unified login with the AfrikaBurn identity
+Owner: Beyers Nel
+Type: requirements-change
+Status: active
+Related: [requirements.md §19](requirements.md#19-permissions-and-security-), [Decision 019](decisions-record/decision-019-accepted-unified-login-with-afrikaburn-identity.md), [Spec 08](../specifications/08-sign-in-with-afrikaburn.md)
+
+### What changed
+- Added `SEC-024`: sign in with an existing AfrikaBurn identity, so participants do not need new credentials.
+- Added `SEC-025`: the Contributors App offers the container and gas apps a way to sign its members in with their Contributors App identity; those apps decide their own other sign-in methods (for example, for external suppliers).
+- Added a §19 note that both are not built yet, although the section is marked Implemented.
+
+### Why it changed
+- Graeme Allan and Beyers Nel agreed on a unified login built on AfrikaBurn's existing login system, so participants need no new credentials. The Contributors App offers that identity to the container and gas apps, and leaves their other sign-in methods to them. See Decision 019.
+
+### Impact
+- Affected features: sign-in in all three Contributors App surfaces; a Contributors App sign-in option on the container and gas apps
+- Affected decisions: Decision 019 (accepted), Decision 002 (still proposed, waiting on AfrikaBurn IT), Decision 016 (still proposed; dated update for the sign-in part of the Container App integration)
+
+### Validation / Gap Analysis
+- Expected outcome: Spec 08 can cite `SEC-024`; a later Spec cites `SEC-025`.
+- Drift risk addressed: the login direction is recorded before any build starts.
+- Follow-up checks: §19's Implemented status is inherited by the index for both new IDs; the note above corrects that until they ship.

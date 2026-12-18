@@ -85,7 +85,20 @@ export function scheduleSummary(shifts: readonly ShiftView[]): string {
   return `${shifts.length} shift${shifts.length === 1 ? "" : "s"} · ${hours} hour${hours === 1 ? "" : "s"}`;
 }
 
-/** Today as `YYYY-MM-DD` (server time; used only for the NEXT badge). */
+// Shift dates are camp-local calendar days, so "today" must be the South
+// African date, not the UTC one: between 00:00 and 02:00 SAST the UTC date is
+// still yesterday, which let the NEXT badge land on a shift already past.
+const SAST_DATE = new Intl.DateTimeFormat("en-ZA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZone: "Africa/Johannesburg",
+});
+
+/** Today in South Africa as `YYYY-MM-DD` (used only for the NEXT badge). */
 export function todayIso(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  const parts = SAST_DATE.formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }

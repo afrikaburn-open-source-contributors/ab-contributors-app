@@ -959,7 +959,7 @@ describe("creating a team: refusals and side effects", () => {
     ).toEqual({ ok: true, id: TEAM });
   });
 
-  it("locks the camp row FOR UPDATE after the people and before counting, so two leads cannot both pass the cap", async () => {
+  it("locks the camp row FOR NO KEY UPDATE after the people and before counting, so two leads cannot both pass the cap", async () => {
     dbMock.queue(
       campRow,
       [person(JABU, LEAD)],
@@ -978,7 +978,7 @@ describe("creating a team: refusals and side effects", () => {
     expect(at).toBeGreaterThanOrEqual(0);
     const lock = dbMock.queries[at + 1]!;
     expect(lock.kind).toBe("select");
-    expect(lock.arg("for")).toBe("update");
+    expect(lock.arg("for")).toBe("no key update");
     expect(lock.arg("from")).toBe(schema.groups);
     expect(lock.tx).toBe(true);
     expect(boundStrings(lock)).toEqual(expect.arrayContaining([CAMP]));
