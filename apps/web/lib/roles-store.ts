@@ -10,6 +10,7 @@ import {
   canDeleteRoleKind,
   canRenameRoleKind,
   enforceKindPermissions,
+  holdsCaptainRole,
   isInReviewStatus,
   isRegisteredStatus,
   isValidRoleName,
@@ -17,14 +18,15 @@ import {
   officerAcceptedNotification,
   officerAssignmentRequestNotification,
   officerRequirements,
+  officerTriggersFromRegistration,
   officerSlotFilled,
   outstandingOfficers,
   roleGrantsElevatedPrivileges,
-  soundLevelFromValue,
   PROJECT_ROLE_CAP,
   roleCapReached,
   roleNameConflicts,
   type OfficerRequirement,
+  type OfficerTriggerInput,
   type OutstandingOfficers,
 } from "@quagga/core";
 import type {
@@ -873,6 +875,9 @@ export async function respondToOfficer(
 export interface ViewerPermissionMembership {
   structuralRole: MembershipRole;
   rolePermissions: ProjectPermissions[];
+  /** Holds the camp's Captain role (its KIND, accepted consent). Read by the
+   * member-notes export (@quagga/core `canExportMemberNotes`); absent = no. */
+  holdsCaptainRole?: boolean;
 }
 
 /**
@@ -914,8 +919,15 @@ export async function getMemberPermissions(
   const heldIds = new Set(held.map((h) => h.projectRoleId));
 
   const rolePermissions: ProjectPermissions[] = [];
-  // Baseline is held by everyone (derived — no stored assignment).
-  if (baseline) rolePermissions.push(baseline.permissions);
+  // Baseline is held by everyone (derived — no stored assignment). Read
+  // through the kind rule too, as writes are (`setRolePermissions`): a
+  // baseline row stored with `member_notes` (before the rule existed, or by a
+  // direct write) must not open the camp's private notes to every member
+  // (docs/specifications/16-member-notes-and-duplicate-hints.md).
+  if (baseline)
+    rolePermissions.push(
+      enforceKindPermissions(baseline.kind, baseline.permissions),
+    );
   for (const r of roles) {
     if (r.kind === "baseline") continue;
     // Read through the kind rule, not just written through it: a captain row
@@ -926,7 +938,13 @@ export async function getMemberPermissions(
       rolePermissions.push(enforceKindPermissions(r.kind, r.permissions));
   }
 
-  return { structuralRole: m.role, rolePermissions };
+  return {
+    structuralRole: m.role,
+    rolePermissions,
+    holdsCaptainRole: holdsCaptainRole(
+      roles.filter((r) => heldIds.has(r.id)).map((r) => r.kind),
+    ),
+  };
 }
 
 /** The baseline role id for a group (the "everyone" audience), or null. */
@@ -959,6 +977,9 @@ export interface OfficerStatus {
   isRegisteredOrInFlight: boolean;
   outstanding: OutstandingOfficers;
   officers: OfficerRoleView[];
+  /** The registration signals the requirements were read from — the
+   * section 4 gates and the sound level. */
+  triggers: OfficerTriggerInput;
 }
 
 /**
@@ -974,6 +995,9 @@ export async function getOfficerStatus(
     .select({
       status: schema.registrations.status,
       sound: schema.registrations.s5AmplifiedMusic,
+      hasGenerator: schema.registrations.s4HasGenerator,
+      hasFire: schema.registrations.s4HasFire,
+      hasGasOrFuel: schema.registrations.s4HasGasOrFuel,
     })
     .from(schema.registrations)
     .where(
@@ -1002,15 +1026,17 @@ export async function getOfficerStatus(
   const isRegisteredOrInFlight =
     isRegisteredStatus(status) || isInReviewStatus(status);
 
-  const triggers = {
-    soundLevel: soundLevelFromValue(registration?.sound),
-    // No dedicated generator/open-flame/fuel columns exist in the frozen
-    // registration schema, so these default false; the pure trigger logic still
-    // supports them for when those fields land.
-    hasGenerators: false,
-    hasOpenFlame: false,
-    hasFuelStorage: false,
-  };
+  // The section 4 gates (docs/specifications/17-registration-power-fire-gas-water.md §"Officer status:
+  // real values instead of false"), mapped by core — the same mapping the org
+  // status board uses. No requirement changes (`officerRequirements` ignores
+  // the three), but the surface stops asserting "no generator, no fire, no
+  // fuel" untruthfully.
+  const triggers: OfficerTriggerInput = officerTriggersFromRegistration({
+    soundRaw: registration?.sound,
+    hasGenerator: registration?.hasGenerator,
+    hasFire: registration?.hasFire,
+    hasGasOrFuel: registration?.hasGasOrFuel,
+  });
   const requirements = officerRequirements(triggers);
 
   const roles = (await listRoles(groupId)).filter(
@@ -1049,7 +1075,7 @@ export async function getOfficerStatus(
     assignedKeys,
   });
 
-  return { isRegisteredOrInFlight, outstanding, officers };
+  return { isRegisteredOrInFlight, outstanding, officers, triggers };
 }
 
 /** Membership ids in a group that hold ANY of the given role ids (ACCEPTED). */

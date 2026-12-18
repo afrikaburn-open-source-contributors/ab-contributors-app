@@ -1,14 +1,18 @@
 import * as React from "react";
 import {
   CalendarClock,
+  CalendarDays,
   ClipboardList,
   Compass,
   type LucideIcon,
   Megaphone,
   Package,
+  Wallet,
   PartyPopper,
   ShieldAlert,
+  Ticket,
   UserCheck,
+  Users,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -32,7 +36,11 @@ export type NotificationKind =
   | "supplier"
   | "security"
   | "bulletin"
-  | "shift";
+  | "shift"
+  | "wap"
+  | "money"
+  | "meeting"
+  | "team";
 
 /** kind → leading glyph. Exhaustive over NotificationKind by construction. */
 export const NOTIFICATION_KIND_ICON: Record<NotificationKind, LucideIcon> = {
@@ -44,6 +52,10 @@ export const NOTIFICATION_KIND_ICON: Record<NotificationKind, LucideIcon> = {
   security: ShieldAlert, // account security events
   bulletin: Megaphone, // 📣 org broadcast
   shift: CalendarClock, // 🗓 camp shift assigned / handed on / changed
+  wap: Ticket, // 🎫 work access passes granted / list approved or returned
+  money: Wallet, // camp dues set / money recorded / a claim submitted or decided
+  meeting: CalendarDays, // camp meeting scheduled / moved / cancelled
+  team: Users, // added to a camp team
 };
 
 export interface NotificationItemProps extends Omit<

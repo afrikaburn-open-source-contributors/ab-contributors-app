@@ -20,6 +20,14 @@ updates:
     commit-message:
       prefix: "chore(repo)"
     groups:
+      # vitest and its plugins publish in lockstep and only work at the same
+      # major: @vitest/coverage-v8 5 on vitest 4 fails every coverage job
+      # (#88). Move the whole family in one PR. This group sits above
+      # minor-and-patch because a dependency joins the first group it matches.
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       minor-and-patch:
         update-types:
           - minor
@@ -36,6 +44,11 @@ updates:
       - dependency-name: "better-auth"
       - dependency-name: "@better-auth/*"
       - dependency-name: "@radix-ui/react-slot"
+      # @types/node must match the Node major we run (`.nvmrc`, CI
+      # setup-node, engines). A newer major lets typecheck accept APIs that
+      # do not exist at runtime (#87). Bump it by hand with the runtime.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
