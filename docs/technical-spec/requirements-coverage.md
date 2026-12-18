@@ -173,6 +173,17 @@ everyone) are listed in
 **Updated by port-wave cluster 2 (Spec 02).** COMM-008 and COMM-018 moved from ❌
 to 🚧; COMM-012 stays 🚧 with its gap description updated.
 
+**Spec 13 (in review).** [Spec 13](../specifications/13-camp-meetings-and-calendar.md)
+ports source `f1b2232` (migration `0039`): camp meetings for the whole camp
+or chosen roles, with an https call link, agenda, notes, "who came" and an
+`.ics` download, plus a read-only camp calendar. It claims COMM-011 and, in
+part, COMM-010 (a call link per meeting, not from a directory). It touches
+COMM-012 (in-app notices when a meeting is scheduled, moved or cancelled;
+Spec 02 owns it) and SHIFT-019 (the calendar lists the viewer's own shifts;
+Spec 05 owns it). Meeting notices are in-app only and ignore contact settings
+(COMM-018 is left as a product call). This section's marks are updated when
+Spec 13 is approved.
+
 ## 5. Camper statistics 🚧
 
 **Requirement IDs:** 🚧 STATS-017, STATS-018, STATS-019, STATS-022, STATS-024, STATS-025 · ❌ STATS-001–STATS-016, STATS-020, STATS-021, STATS-023, STATS-026–STATS-031 _(Requirements §5 — distinct from the org-facing status board, [`17-org-status-board.md`](17-org-status-board.md))_
