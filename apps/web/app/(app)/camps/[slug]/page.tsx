@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
+  BarChart3,
   Boxes,
   Droplets,
   MapPin,
@@ -48,6 +49,8 @@ import {
   canManageWorkAccessPasses,
   canViewCampPlacement,
   canViewCampRoster,
+  canViewCampStats,
+  CAMP_STATS_GROUP_KINDS,
   emptyMemberLogistics,
   hasProjectPermission,
   logisticsWindow,
@@ -55,6 +58,8 @@ import {
   wapOwnPassLine,
 } from "@quagga/core";
 import { getOwnLogistics } from "@/lib/roster-store";
+import { loadMemberParticipation } from "@/lib/camp-stats-store";
+import { ParticipationSummary } from "@/components/stats/participation-summary";
 import { getShiftTileSummary } from "@/lib/shifts-store";
 import { ShiftsTile } from "@/components/shifts/shifts-tile";
 import { getOwnWapPass, getWapTileSummary } from "@/lib/wap-store";
@@ -183,6 +188,7 @@ export default async function CampPage({
     shiftSummary,
     passSummary,
     ownPass,
+    ownParticipation,
   ] = await Promise.all([
     isAdmin ? listInvites(camp.id) : [],
     isMember ? listRoles(camp.id) : [],
@@ -232,6 +238,17 @@ export default async function CampPage({
           userId: campUser.id,
         })
       : null,
+    // Camp statistics: the member's OWN participation summary ("Your
+    // participation", source canvas frame C3). Self only — the store and core re-check
+    // that the subject is the viewer or the viewer may see the roster.
+    campUser && isMember && CAMP_STATS_GROUP_KINDS.includes(camp.kind)
+      ? loadMemberParticipation({
+          slug: camp.slug,
+          viewerUserId: campUser.id,
+          subjectUserId: campUser.id,
+          edition,
+        })
+      : null,
   ]);
   const ownPassLine = ownPass
     ? wapOwnPassLine(ownPass.listStatus, ownPass.onList)
@@ -271,6 +288,12 @@ export default async function CampPage({
   // viewer @quagga/core lets in; the roster page and the export route re-check
   // on every request, so this is a convenience, never the boundary.
   const canSeeRoster = canViewCampRoster({
+    groupKind: camp.kind,
+    viewerMembership: viewerPerms,
+  });
+  // Camp statistics share the roster's audience (one predicate) — theme camps
+  // only in this epic. The page re-checks; this only decides the link.
+  const canSeeStats = canViewCampStats({
     groupKind: camp.kind,
     viewerMembership: viewerPerms,
   });
@@ -412,6 +435,19 @@ export default async function CampPage({
                   <Link href={`/camps/${camp.slug}/roster`}>
                     <ListChecks className="h-4 w-4" aria-hidden />
                     Roster &amp; plans
+                  </Link>
+                </Button>
+              )}
+              {canSeeStats && (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 w-fit"
+                >
+                  <Link href={`/camps/${camp.slug}/stats`}>
+                    <BarChart3 className="h-4 w-4" aria-hidden />
+                    Statistics
                   </Link>
                 </Button>
               )}
@@ -588,22 +624,41 @@ export default async function CampPage({
             </CardContent>
           </Card>
 
-          {/* The member's own Work Access Pass (feature-source epic #53). */}
-          {ownPassLine && <OwnPassLine line={ownPassLine} />}
+          {/* The member's own Work Access Pass (feature-source epic #53). Top-aligned: a
+              one-line strip, never stretched to the height of its row. */}
+          {ownPassLine && (
+            <div className="lg:self-start">
+              <OwnPassLine line={ownPassLine} />
+            </div>
+          )}
 
-          {/* The member's own build/strike/arrival/departure (epic #55). */}
-          {myLogistics !== undefined && (
-            <MyLogisticsCard
-              slug={camp.slug}
-              initial={myLogistics ?? emptyMemberLogistics()}
-              window={logisticsWindow(edition)}
-              saveAction={saveMyLogisticsAction}
-            />
+          {/* The member's own build/strike/arrival/departure (feature-source epic #55), and
+              under it their participation summary (camp stats, source canvas frame C3 —
+              for them alone). One column, so the tall summary stacks below
+              Your plans instead of stretching the cards beside it. */}
+          {(myLogistics !== undefined || ownParticipation) && (
+            <div className="flex flex-col gap-6">
+              {myLogistics !== undefined && (
+                <MyLogisticsCard
+                  slug={camp.slug}
+                  initial={myLogistics ?? emptyMemberLogistics()}
+                  window={logisticsWindow(edition)}
+                  saveAction={saveMyLogisticsAction}
+                />
+              )}
+              {ownParticipation && (
+                <ParticipationSummary
+                  participation={ownParticipation}
+                  audience="self"
+                  campName={camp.name}
+                />
+              )}
+            </div>
           )}
 
           {/* Questionnaires — lead/admin only */}
           {isAdmin && (
-            <Card>
+            <Card className="lg:self-start">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <ClipboardList className="h-4 w-4 text-accent" aria-hidden />
@@ -631,7 +686,7 @@ export default async function CampPage({
 
           {/* Announcements — lead/admin, or anyone granted post_announcements */}
           {canPostAnnouncements && (
-            <Card>
+            <Card className="lg:self-start">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Megaphone className="h-4 w-4 text-accent" aria-hidden />
