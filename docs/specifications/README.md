@@ -56,3 +56,4 @@ remain under [`../technical-spec/`](../technical-spec/README.md).
 | [`14-camp-teams-and-team-chat.md`](14-camp-teams-and-team-chat.md) | `approved` | `COMM-014`; partial `COMM-008/012/013/016`, `CORE-003` | Spec 13 |
 | [`15-team-audiences.md`](15-team-audiences.md) | `approved` | partial `COMM-011/012`; touches `COMM-014` | Spec 14 |
 | [`16-member-notes-and-duplicate-hints.md`](16-member-notes-and-duplicate-hints.md) | `approved` | `CDB-025`; partial `CDB-034/037/038/040/042/043`, `SEC-013/014/016/020` | Spec 15 |
+| [`17-registration-power-fire-gas-water.md`](17-registration-power-fire-gas-water.md) | `approved` | partial `REG-013/015/016/017/021`, `PREVYR-006/007`; not built `REG-020`, `PREVYR-017/019/020/021` | Spec 16 |

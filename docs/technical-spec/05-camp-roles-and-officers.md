@@ -78,6 +78,13 @@ changes) and a trigger condition over the camp's registration data:
 | `sound_officer`       | Sound Officer 🔊  | required when the declared sound level ≥ 2 |
 | `safety_monitor`      | Safety Monitor 🛡️ | recommended                                |
 
+_[Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review): the generator,
+fire and fuel triggers now read the camp's section 4 answers
+(`officerTriggersFromRegistration`, null reads as false) on the org status
+board and the camp's officer status, instead of a hard-coded false. The table
+above is unchanged: `officerRequirements` ignores the three flags, so no
+officer becomes required or recommended because of them._
+
 Requirement is soft-enforced — an unassigned required officer shows as an
 outstanding-officers count badge on the camp's settings page and on the
 review screen; it does not block registration submission or approval.

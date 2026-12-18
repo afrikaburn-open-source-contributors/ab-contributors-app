@@ -30,6 +30,14 @@ roadmap bullet — this doc is the first dedicated technical record of it.
 | §15                           | PREVYR-022, PREVYR-024, PREVYR-025 (WAP, budget, arrival-date re-confirmation)    | 🚧             | WAP and arrival date are excluded from carry-forward by design (re-asked every year); the declared budget does carry                                                    |
 | §15                           | PREVYR-023 (ticket re-confirmation)                                               | ❌             | Tickets are not modelled at all                                                                                                                                         |
 
+_[Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review): the optional gas and
+fuel record (`camp_gas_fuel_records`) can be started from the most recent
+earlier edition's saved record, stored as a draft (`is_draft`) that counts
+for nothing until the camp saves it. This is partial PREVYR-006 and
+PREVYR-007. The section 4 gates are Form 2 answers and do not carry. PREVYR-017
+and PREVYR-019 to PREVYR-021 stay ❌ (not built): Spec 17 captures no safety
+certificates, insurance, or fire or gas documentation._
+
 ## Drift
 
 > ⚠️ **The rollover rule is a deliberate design choice with no dedicated

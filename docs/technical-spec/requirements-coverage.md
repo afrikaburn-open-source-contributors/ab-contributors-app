@@ -372,7 +372,7 @@ all — but it is a step this document did not previously record.
 
 ## 14. Annual registration and placement submission ✅
 
-**Requirement IDs:** ✅ REG-001, REG-002, REG-004, REG-005, REG-007, REG-011, REG-012, REG-014, REG-018, REG-021, REG-022–REG-028 · 🚧 REG-006, REG-029, REG-030 · ❌ REG-003, REG-008, REG-009, REG-010, REG-013, REG-015, REG-016, REG-017, REG-019, REG-020 _(Requirements §14)_
+**Requirement IDs:** ✅ REG-001, REG-002, REG-004, REG-005, REG-007, REG-011, REG-012, REG-014, REG-018, REG-021, REG-022–REG-028 · 🚧 REG-006, REG-013, REG-015, REG-016, REG-017, REG-029, REG-030 · ❌ REG-003, REG-008, REG-009, REG-010, REG-019, REG-020 _(Requirements §14)_
 
 Full detail: [`06-registration-and-review.md`](06-registration-and-review.md).
 **Corrected 2026-09-11**: REG-013/015/020 (power, fire, safety
@@ -385,9 +385,28 @@ Also shipped and now documented: placement CSV export, registration
 deadline reminders (built, unscheduled) — see
 [`09-exports-and-scheduled-jobs.md`](09-exports-and-scheduled-jobs.md).
 
+**Spec 17 (in review).** [Spec 17](../specifications/17-registration-power-fire-gas-water.md)
+ports source `65972d3` (migration `0044`). The marks above move when it
+merges, and the 2026-09-11 note that `apps/org/lib/queries.ts` hardcodes the
+officer-trigger checks to `false` is then stale: both apps read the section 4
+gates through `officerTriggersFromRegistration`.
+
+- 🚧 **REG-013** (power) moved ❌ → 🚧: whether a generator comes, yes or no;
+  no size or power source.
+- 🚧 **REG-015** (fire) moved ❌ → 🚧: whether there is fire and which kinds;
+  extinguisher guidance derived from the layout, nothing collected.
+- 🚧 **REG-016** (gas) moved ❌ → 🚧: whether gas or liquid fuel comes, plus
+  an optional gas and fuel record; not shared with the Gas app.
+- 🚧 **REG-017** (water) moved ❌ → 🚧: a rough water guide from population
+  and dates, labelled not a water order.
+- **REG-021** (consent and policy confirmations): Spec 17 adds only plain
+  policy links beside the gates and records no confirmation, so it is a
+  partial contribution; the existing ✅ mark is unchanged.
+- **REG-020** (safety documentation) stays ❌, not built.
+
 ## 15. Previous-year submissions ✅
 
-**Requirement IDs:** ✅ PREVYR-001, PREVYR-002, PREVYR-003, PREVYR-009, PREVYR-010, PREVYR-011, PREVYR-012, PREVYR-013, PREVYR-014 · 🚧 PREVYR-008, PREVYR-016, PREVYR-022, PREVYR-024, PREVYR-025 · ❌ PREVYR-004–007, PREVYR-015, PREVYR-017, PREVYR-019–021, PREVYR-023 _(Requirements §15)_
+**Requirement IDs:** ✅ PREVYR-001, PREVYR-002, PREVYR-003, PREVYR-009, PREVYR-010, PREVYR-011, PREVYR-012, PREVYR-013, PREVYR-014 · 🚧 PREVYR-006, PREVYR-007, PREVYR-008, PREVYR-016, PREVYR-022, PREVYR-024, PREVYR-025 · ❌ PREVYR-004, PREVYR-005, PREVYR-015, PREVYR-017, PREVYR-019–021, PREVYR-023 _(Requirements §15)_
 
 Full detail: [`07-previous-year-carry-forward.md`](07-previous-year-carry-forward.md).
 
@@ -405,6 +424,16 @@ submissions), PREVYR-009/010 (year-on-year comparison, changed vs unchanged)
 and PREVYR-014 (duplicate from any earlier same-camp submission) are ✅:
 `/registration/history`, a chooser for the carry-forward source (any strictly
 earlier same-camp edition, whatever its status) and `/registration/changes`.
+
+**Spec 17 (in review).** [Spec 17](../specifications/17-registration-power-fire-gas-water.md)
+moves two marks when it merges:
+
+- 🚧 **PREVYR-006** and **PREVYR-007** (carry infrastructure and safety
+  information forward) moved ❌ → 🚧: the optional gas and fuel record can be
+  started from last edition's saved record as a draft that counts for nothing
+  until saved. The section 4 gates do not carry.
+- **PREVYR-017**, **PREVYR-019** to **PREVYR-021** (safety certificates,
+  insurance, fire and gas documentation) stay ❌, not built.
 
 ## 16. Plug-and-play and turnkey prevention 🚧
 
