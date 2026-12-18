@@ -35,6 +35,8 @@ const SCOPES = [
   "ui",
   "auth",
   "types",
+  // pure plane geometry in metres (camp layouts, later GIS placement)
+  "geo",
   // the e2e workspace
   "e2e",
   // root-level: turbo, workspace tooling, CI, docs about the repo itself

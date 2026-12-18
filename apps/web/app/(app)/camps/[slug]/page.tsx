@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
+  BarChart3,
   Boxes,
   Droplets,
   MapPin,
-  LayoutGrid,
   FileCheck2,
   Megaphone,
   CheckCircle2,
@@ -45,16 +45,41 @@ import {
 } from "@/lib/roles-store";
 import {
   canManageShifts,
+  canManageWorkAccessPasses,
   canViewCampPlacement,
   canViewCampRoster,
+  canViewCampStats,
+  CAMP_STATS_GROUP_KINDS,
   emptyMemberLogistics,
   hasProjectPermission,
   logisticsWindow,
   projectQuestionnairesPath,
+  wapOwnPassLine,
 } from "@quagga/core";
 import { getOwnLogistics } from "@/lib/roster-store";
+import { loadMemberParticipation } from "@/lib/camp-stats-store";
+import { ParticipationSummary } from "@/components/stats/participation-summary";
 import { getShiftTileSummary } from "@/lib/shifts-store";
 import { ShiftsTile } from "@/components/shifts/shifts-tile";
+import { getOwnWapPass, getWapTileSummary } from "@/lib/wap-store";
+import { OwnPassLine, PassesTile } from "@/components/passes/passes-tile";
+import { getMoneyTileSummary, loadMoneyAccess } from "@/lib/camp-money-store";
+import { MoneyTile } from "@/components/money/money-tile";
+import { loadCampLayout, loadLayoutAccess } from "@/lib/camp-layout-store";
+import { layoutTileView } from "@/lib/layout-view";
+import { LayoutTile } from "@/components/layout-view/layout-tile";
+import { GasFuelTile } from "@/components/gas-fuel/gas-fuel-tile";
+import {
+  getGasFuelTileSummary,
+  loadGasFuelAccess,
+} from "@/lib/gas-fuel-store";
+import {
+  getNextCampMeeting,
+  loadMeetingsAccess,
+} from "@/lib/camp-meetings-store";
+import { MeetingsTile } from "@/components/meetings/meetings-tile";
+import { TeamsTile } from "@/components/teams/teams-tile";
+import { listCampTeams } from "@/lib/camp-teams-store";
 import { MyLogisticsCard } from "@/components/roster/my-logistics-card";
 import { listPendingQuestionnaires } from "@/lib/questionnaire-store";
 import { PreviewNotice } from "@/components/preview-notice";
@@ -105,6 +130,7 @@ const STATUS_LABEL: Record<RegistrationStatus, string> = {
   withdrawn: "Withdrawn",
 };
 
+/** A camp's home page, with its registration status and layout tile. */
 export default async function CampPage({
   params,
 }: {
@@ -150,8 +176,12 @@ export default async function CampPage({
       structuralRole: camp.viewerRole!,
       rolePermissions: [],
     });
+  // Work Access Passes (feature-source epic #53): the tile is for the project's leads and
+  // co-leads, the same rule the Passes page and its actions enforce.
+  const viewerManagesPasses =
+    isMember && canManageWorkAccessPasses({ structuralRole: camp.viewerRole! });
 
-  // Eleven independent reads, issued together rather than one after another.
+  // Independent reads, issued together rather than one after another.
   //
   // They were a sequential chain, and the chain WAS this page's cost: each is a
   // separate HTTP round trip to the database, so the render could not finish
@@ -173,6 +203,14 @@ export default async function CampPage({
     placement,
     myLogistics,
     shiftSummary,
+    passSummary,
+    ownPass,
+    ownParticipation,
+    moneySummary,
+    layoutTile,
+    meetingsTile,
+    teamsView,
+    gasFuelTile,
   ] = await Promise.all([
     isAdmin ? listInvites(camp.id) : [],
     isMember ? listRoles(camp.id) : [],
@@ -212,7 +250,102 @@ export default async function CampPage({
           canManage: viewerManagesShifts,
         })
       : null,
+    // Work Access Passes (feature-source epic #53): counts for the leads' tile, and the
+    // viewer's OWN pass — never anyone else's.
+    viewerManagesPasses ? getWapTileSummary(camp.id, edition.id) : null,
+    campUser && isMember
+      ? getOwnWapPass({
+          groupId: camp.id,
+          editionId: edition.id,
+          userId: campUser.id,
+        })
+      : null,
+    // Camp statistics: the member's OWN participation summary ("Your
+    // participation", source canvas frame C3). Self only — the store and core re-check
+    // that the subject is the viewer or the viewer may see the roster.
+    campUser && isMember && CAMP_STATS_GROUP_KINDS.includes(camp.kind)
+      ? loadMemberParticipation({
+          slug: camp.slug,
+          viewerUserId: campUser.id,
+          subjectUserId: campUser.id,
+          edition,
+        })
+      : null,
+    // Camp money (docs/specifications/11-camp-budget-dues-and-claims.md): the open-books totals and the
+    // viewer's OWN outstanding dues, for current members of a theme camp.
+    // `loadMoneyAccess` re-checks membership and kind; null hides the tile.
+    campUser && isMember
+      ? loadMoneyAccess(camp.slug, campUser.id).then((access) =>
+          access
+            ? getMoneyTileSummary(access, {
+                id: edition.id,
+                year: edition.year,
+              })
+            : null,
+        )
+      : null,
+    // Camp layout (docs/specifications/12-camp-layout-editor.md): the tile, for current members
+    // of a theme camp — `loadLayoutAccess` re-checks both; null hides it.
+    // The plan is never public, so a stranger never reaches this read.
+    campUser && isMember
+      ? loadLayoutAccess(camp.slug, campUser.id).then(async (access) =>
+          access
+            ? {
+                canEdit: access.canEdit,
+                view: layoutTileView(
+                  await loadCampLayout(access, {
+                    id: edition.id,
+                    year: edition.year,
+                  }),
+                ),
+              }
+            : null,
+        )
+      : null,
+    // Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md): the next meeting meant for
+    // THIS member — `loadMeetingsAccess` re-checks current membership, and
+    // the store filters to the meetings in their audience. Null hides it.
+    campUser && isMember
+      ? loadMeetingsAccess(camp.slug, campUser.id).then(async (access) =>
+          access
+            ? {
+                canSchedule: access.canSchedule,
+                next: await getNextCampMeeting(
+                  access,
+                  {
+                    id: edition.id,
+                    startDate: edition.startDate,
+                    endDate: edition.endDate,
+                  },
+                  new Date(),
+                ),
+              }
+            : null,
+        )
+      : null,
+    // Camp teams (docs/specifications/14-camp-teams-and-team-chat.md): counts for the tile. The store
+    // re-checks current membership and returns null for anyone else.
+    campUser && isMember
+      ? listCampTeams({ slug: camp.slug, viewerUserId: campUser.id })
+      : null,
+    // The gas & fuel record (docs/specifications/17-registration-power-fire-gas-water.md): the tile, for
+    // current members of a theme camp — `loadGasFuelAccess` re-checks both.
+    // Never a draft; never public.
+    campUser && isMember
+      ? loadGasFuelAccess(camp.slug, campUser.id).then((access) =>
+          access
+            ? getGasFuelTileSummary(access, {
+                id: edition.id,
+                year: edition.year,
+                endDate: edition.endDate,
+              })
+            : null,
+        )
+      : null,
   ]);
+  const ownPassLine = ownPass
+    ? wapOwnPassLine(ownPass.listStatus, ownPass.onList)
+    : null;
 
   const baselineRole = roles.find((r) => r.kind === "baseline");
   const memberVMs = camp.members.map((m) => {
@@ -248,6 +381,12 @@ export default async function CampPage({
   // viewer @quagga/core lets in; the roster page and the export route re-check
   // on every request, so this is a convenience, never the boundary.
   const canSeeRoster = canViewCampRoster({
+    groupKind: camp.kind,
+    viewerMembership: viewerPerms,
+  });
+  // Camp statistics share the roster's audience (one predicate) — theme camps
+  // only in this epic. The page re-checks; this only decides the link.
+  const canSeeStats = canViewCampStats({
     groupKind: camp.kind,
     viewerMembership: viewerPerms,
   });
@@ -389,6 +528,19 @@ export default async function CampPage({
                   <Link href={`/camps/${camp.slug}/roster`}>
                     <ListChecks className="h-4 w-4" aria-hidden />
                     Roster &amp; plans
+                  </Link>
+                </Button>
+              )}
+              {canSeeStats && (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 w-fit"
+                >
+                  <Link href={`/camps/${camp.slug}/stats`}>
+                    <BarChart3 className="h-4 w-4" aria-hidden />
+                    Statistics
                   </Link>
                 </Button>
               )}
@@ -565,19 +717,41 @@ export default async function CampPage({
             </CardContent>
           </Card>
 
-          {/* The member's own build/strike/arrival/departure (epic #55). */}
-          {myLogistics !== undefined && (
-            <MyLogisticsCard
-              slug={camp.slug}
-              initial={myLogistics ?? emptyMemberLogistics()}
-              window={logisticsWindow(edition)}
-              saveAction={saveMyLogisticsAction}
-            />
+          {/* The member's own Work Access Pass (feature-source epic #53). Top-aligned: a
+              one-line strip, never stretched to the height of its row. */}
+          {ownPassLine && (
+            <div className="lg:self-start">
+              <OwnPassLine line={ownPassLine} />
+            </div>
+          )}
+
+          {/* The member's own build/strike/arrival/departure (feature-source epic #55), and
+              under it their participation summary (camp stats, source canvas frame C3 —
+              for them alone). One column, so the tall summary stacks below
+              Your plans instead of stretching the cards beside it. */}
+          {(myLogistics !== undefined || ownParticipation) && (
+            <div className="flex flex-col gap-6">
+              {myLogistics !== undefined && (
+                <MyLogisticsCard
+                  slug={camp.slug}
+                  initial={myLogistics ?? emptyMemberLogistics()}
+                  window={logisticsWindow(edition)}
+                  saveAction={saveMyLogisticsAction}
+                />
+              )}
+              {ownParticipation && (
+                <ParticipationSummary
+                  participation={ownParticipation}
+                  audience="self"
+                  campName={camp.name}
+                />
+              )}
+            </div>
           )}
 
           {/* Questionnaires — lead/admin only */}
           {isAdmin && (
-            <Card>
+            <Card className="lg:self-start">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <ClipboardList className="h-4 w-4 text-accent" aria-hidden />
@@ -605,7 +779,7 @@ export default async function CampPage({
 
           {/* Announcements — lead/admin, or anyone granted post_announcements */}
           {canPostAnnouncements && (
-            <Card>
+            <Card className="lg:self-start">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Megaphone className="h-4 w-4 text-accent" aria-hidden />
@@ -671,7 +845,7 @@ export default async function CampPage({
               icon={<MapPin className="h-4 w-4" />}
             />
             <DisabledHintTile
-              title="Water / Ice / Gas"
+              title="Water, ice & gas orders"
               hint="Pending AfrikaBurn input — separate delivery apps."
               tag="Pending AB"
               icon={<Droplets className="h-4 w-4" />}
@@ -690,21 +864,58 @@ export default async function CampPage({
                 summary={shiftSummary}
               />
             )}
+            {/* Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md) — members only. */}
+            {meetingsTile && (
+              <MeetingsTile
+                slug={camp.slug}
+                next={meetingsTile.next}
+                canSchedule={meetingsTile.canSchedule}
+              />
+            )}
+            {/* Camp teams (docs/specifications/14-camp-teams-and-team-chat.md) — members only. */}
+            {teamsView && (
+              <TeamsTile
+                slug={camp.slug}
+                teams={teamsView.teams.length}
+                mine={teamsView.teams.filter((t) => t.viewerOnTeam).length}
+                canCreate={teamsView.canCreate}
+              />
+            )}
+            {/* Work Access Passes (feature-source epic #53) — leads and co-leads. */}
+            {passSummary && (
+              <PassesTile
+                slug={camp.slug}
+                kind={camp.kind}
+                summary={passSummary}
+              />
+            )}
             {/*
-              The "Budget" hint tile was REMOVED (Ryan, 26 Jul 2026): it sat in
-              tension with the product law that AfrikaBurn never runs camp
-              treasuries/dues (AGENTS.md §Product laws — out of scope
-              "permanently unless Ryan says otherwise"). Even as a disabled
-              "coming soon" tile it implied a treasury feature was on the roadmap,
-              which it is not. Do NOT reintroduce any budget/treasury tile or UI
-              unless Ryan explicitly reverses the no-treasuries stance.
+              Camp money (docs/specifications/11-camp-budget-dues-and-claims.md;
+              source owner, 13 Oct 2026). This replaces the earlier "no budget
+              tile" rule (26 Jul). The app TRACKS camp money like a
+              spreadsheet and does not hold or move it: the current stance
+              pending Decision 009 (proposed, docs/requirements/decisions-record/).
+              This tile shows totals and "You owe R…"; it has no pay button.
             */}
-            <DisabledHintTile
-              title="Layout"
-              hint="Topic under exploration with camp leads."
-              tag="Exploring"
-              icon={<LayoutGrid className="h-4 w-4" />}
-            />
+            {moneySummary && (
+              <MoneyTile slug={camp.slug} summary={moneySummary} />
+            )}
+            {/* Gas & fuel record (docs/specifications/17-registration-power-fire-gas-water.md) — members only. */}
+            {gasFuelTile && (
+              <GasFuelTile slug={camp.slug} summary={gasFuelTile} />
+            )}
+            {/* Camp layout (docs/specifications/12-camp-layout-editor.md) — members only. */}
+            {layoutTile && (
+              <LayoutTile
+                slug={camp.slug}
+                editionName={edition.name}
+                editionYear={edition.year}
+                canEdit={layoutTile.canEdit}
+                canStartRegistration={isAdmin}
+                state={layoutTile.view}
+                now={new Date()}
+              />
+            )}
           </div>
         </section>
       </div>

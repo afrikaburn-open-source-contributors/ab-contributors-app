@@ -1472,7 +1472,7 @@ options:
 
 ```yaml
 - name: Building against the API or the SDK?
-  url: https://github.com/afrikaburn-theme-camp-app/ab-tc-app/discussions
+  url: https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/discussions
   about: Integration questions, scope requests and "how do I get a key" go here. A security problem in the API goes to the private advisory link above, even if you are not a contributor.
 ```
 
