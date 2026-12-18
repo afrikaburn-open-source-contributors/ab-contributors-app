@@ -21,7 +21,13 @@
 #   NEON_ROLE                              default: first login role on branch
 #   DRY_RUN=1                              print actions only
 #   SKIP_REDEPLOY=1                        do not trigger Vercel redeploys
+#   FORCE_REDEPLOY=1                       redeploy even when the env did not change
+#   HEAD_SHA                               redeploy only this commit's preview
 #
+# Redeploys happen only when the env just changed: the Neon branch was created
+# by this run, or a Preview env row for this git branch was missing. Otherwise
+# the existing previews already have the database, and a redeploy on every push
+# would only add up to three extra builds.
 # Safe to re-run: branch create is idempotent; env rows for this git branch
 # are replaced; redeploy is best-effort.
 set -euo pipefail
@@ -43,6 +49,11 @@ need HEAD_REF
 
 DRY_RUN="${DRY_RUN:-0}"
 SKIP_REDEPLOY="${SKIP_REDEPLOY:-0}"
+FORCE_REDEPLOY="${FORCE_REDEPLOY:-0}"
+HEAD_SHA="${HEAD_SHA:-}"
+# Set below; together they decide whether the previews need a redeploy.
+branch_created=0
+env_was_missing=0
 BRANCH_NAME="preview/${HEAD_REF}"
 
 neon_api="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}"
@@ -117,6 +128,7 @@ if [ -z "$branch_id" ] || [ "$branch_id" = "null" ]; then
       '{branch:{name:$name,parent_id:$parent},endpoints:[{type:"read_write"}]}')"
     create_resp="$(neon_post "/branches" "$create_body")"
     branch_id="$(printf '%s' "$create_resp" | jq -r '.branch.id // empty')"
+    [ -n "$branch_id" ] && branch_created=1
     if [ -z "$branch_id" ]; then
       # Race: another runner created it — re-list.
       branches_json="$(neon_get "/branches?limit=10000")"
@@ -316,7 +328,9 @@ upsert_env() {
     | .id
   ')"
 
-  if [ -n "$existing_ids" ]; then
+  if [ -z "$existing_ids" ]; then
+    env_was_missing=1
+  else
     while IFS= read -r eid; do
       [ -z "$eid" ] && continue
       echo "  deleting existing ${key} id=${eid}"
@@ -356,6 +370,11 @@ if [ "$SKIP_REDEPLOY" = "1" ]; then
   exit 0
 fi
 
+if [ "$branch_created" = "0" ] && [ "$env_was_missing" = "0" ] && [ "$FORCE_REDEPLOY" != "1" ]; then
+  echo "Neon branch and Preview env already existed — previews have the database; not redeploying"
+  exit 0
+fi
+
 redeploy_project() {
   local project_id="$1"
   local deps=""
@@ -376,13 +395,18 @@ redeploy_project() {
     return 0
   fi
 
-  # meta keys vary by git provider / Vercel version.
-  dep="$(printf '%s' "$deps" | jq -c --arg ref "$HEAD_REF" '
+  # meta keys vary by git provider / Vercel version. With HEAD_SHA, only this
+  # commit's preview counts: if Vercel has not listed it yet, the newest one is
+  # the PREVIOUS commit's, and redeploying that could finish after this
+  # commit's build and point the branch alias back at old code. A build that
+  # is not listed yet starts after the env was written, so it needs no redeploy.
+  dep="$(printf '%s' "$deps" | jq -c --arg ref "$HEAD_REF" --arg sha "$HEAD_SHA" '
     [.deployments[]?
       | select(
           (.meta.gitBranch // .meta.githubCommitRef // .meta.gitlabBranch // "") == $ref
         )
       | select((.target // "") != "production")
+      | select($sha == "" or (.meta.githubCommitSha // .meta.gitlabCommitSha // "") == $sha)
     ][0] // empty
   ' || true)"
   dep_url="$(printf '%s' "$dep" | jq -r '.url // empty' 2>/dev/null || true)"
@@ -390,7 +414,7 @@ redeploy_project() {
   dep_name="$(printf '%s' "$dep" | jq -r '.name // empty' 2>/dev/null || true)"
 
   if [ -z "${dep_url}" ] && [ -z "${dep_id}" ]; then
-    echo "  no existing preview deployment for ${HEAD_REF} on ${project_id} — skip redeploy"
+    echo "  no existing preview deployment for ${HEAD_REF}${HEAD_SHA:+ at ${HEAD_SHA}} on ${project_id} — skip redeploy"
     return 0
   fi
   echo "  redeploying ${dep_id:-unknown} (${dep_url:+https://${dep_url}}) on ${project_id}"
