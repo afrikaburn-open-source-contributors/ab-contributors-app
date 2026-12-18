@@ -237,3 +237,8 @@ export * from "./work-access-passes";
 // Camp statistics (docs/specifications/10-camp-statistics.md): the stats page's aggregates and a
 // member's participation summary, behind the roster's own predicate. PURE.
 export * from "./camp-stats";
+// Camp money (docs/specifications/11-camp-budget-dues-and-claims.md): budget, dues and claims as RECORDS —
+// the derived books, dues standing, the claim state machine, who may, receipt
+// checks and notices. No money moves (current stance pending Decision 009,
+// proposed). PURE.
+export * from "./camp-budget";

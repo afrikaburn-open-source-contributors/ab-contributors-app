@@ -235,6 +235,16 @@ See [`20-payment-reference-tracking.md`](20-payment-reference-tracking.md).
 No decision record exists at all for §7's broader scope (working budget
 tool vs. permanently out of scope) — see the drift note there.
 
+**Spec 11 (in review).** [Spec 11](../specifications/11-camp-budget-dues-and-claims.md)
+ports source `f065be2` (migration `0037`): theme camps get a money page with
+a budget by category (planned and actual, draft or approved), member dues and
+expense claims, as records. Its Requirement IDs list which `BUDGET-*` IDs it
+meets fully or in part. The plan stays editable after approval, which the
+section's closing line ("without deleting or overwriting the original
+approved budget") does not allow; Spec 11 lists this as a gap. Still no
+decision record for §7's scope. This section's marks are updated when Spec 11
+is approved.
+
 ## 8. Camp fees and payment gateway ⚠️
 
 **Requirement IDs:** ❌ PAY-001–PAY-021 _(Requirements §8)_
@@ -244,6 +254,16 @@ Full detail and the Decision 009 drift note: [`20-payment-reference-tracking.md`
 recorded — staff reconcile EFT and cash manually." Verified false in the
 present tense — `payments` has zero application readers or writers today;
 the tracking logic is built and dormant, not active.
+
+**Spec 11 (in review).** [Spec 11](../specifications/11-camp-budget-dues-and-claims.md)
+records camp dues and money received in new `member_dues` and
+`dues_payments` tables, shows each member their existing
+`memberships.ref_code` to quote, and takes any number of recorded
+instalments. It covers `PAY-010`–`012` and
+`PAY-018`–`020` as records only, and `PAY-004` in part. It does not use the
+`payments` table and adds no gateway, card capture, payment link or payout;
+`PAY-013` (due dates) is not built. This section's marks are updated when
+Spec 11 is approved.
 
 ## 9. Work Access Pass allocation 🚧
 

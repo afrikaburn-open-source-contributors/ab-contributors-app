@@ -266,6 +266,9 @@ export const ProjectPermissionKey = z.enum([
   "manage_roles",
   "manage_members",
   "post_announcements",
+  // Camp money (docs/specifications/11-camp-budget-dues-and-claims.md): the camp's budget, every member's
+  // dues and every claim. Without it a member sees the totals and their own.
+  "manage_money",
 ]);
 export type ProjectPermissionKey = z.infer<typeof ProjectPermissionKey>;
 
@@ -314,6 +317,7 @@ export const ProjectPermissions = z.object({
   manage_roles: z.boolean().optional(),
   manage_members: z.boolean().optional(),
   post_announcements: PostAnnouncementsScope.optional(),
+  manage_money: z.boolean().optional(),
 });
 export type ProjectPermissions = z.infer<typeof ProjectPermissions>;
 
@@ -325,6 +329,7 @@ export const PROJECT_PERMISSION_LABELS: Record<ProjectPermissionKey, string> = {
   manage_roles: "Manage roles",
   manage_members: "Manage members",
   post_announcements: "Post announcements",
+  manage_money: "Manage money",
 };
 
 // --- Officer catalog (docs/technical-spec/05-camp-roles-and-officers.md §"Officer roles") -----------------
