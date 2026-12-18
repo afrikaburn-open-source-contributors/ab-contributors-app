@@ -85,17 +85,24 @@ test("a camp registers", async ({ webPage }) => {
 
 ### Fixtures (`e2e/fixtures.ts`)
 
-| Fixture            | Type                     | Notes                                                 |
-| ------------------ | ------------------------ | ----------------------------------------------------- |
-| `webPage`          | `Page`                   | Isolated context against the **web** app.             |
-| `orgPage`          | `Page`                   | Isolated context against the **org** app.             |
-| `suppliersPage`    | `Page`                   | Isolated context against the **suppliers** app.       |
-| `makeAppPage(app)` | `(app) => Promise<Page>` | Make an extra isolated page for any app; auto-closed. |
+| Fixture                    | Type                      | Notes                                                                |
+| -------------------------- | ------------------------- | -------------------------------------------------------------------- |
+| `webPage`                  | `Page`                    | Isolated context against the **web** app.                            |
+| `orgPage`                  | `Page`                    | Isolated context against the **org** app.                            |
+| `suppliersPage`            | `Page`                    | Isolated context against the **suppliers** app.                      |
+| `makeAppPage(app)`         | `(app) => Promise<Page>`  | Make an extra isolated page for any app; auto-closed.                |
+| `holdDeploymentLock(name)` | `(name) => Promise<void>` | Hold a cross-worker lock on deployment-wide state until test end.    |
 
 Each app gets its **own** context/page because cross-subdomain SSO does **not**
 span the different hosts of a preview — sign in on the app you are testing. All
 pages inherit the running project's viewport and carry the Vercel protection
-bypass header. **No shared mutable state** — every spec creates its own data.
+bypass header. Every spec creates its own data, with one exception: state the
+product makes a singleton (department domain ownership — a domain has one owner)
+is shared, so specs that move it take turns with `holdDeploymentLock` and put it
+back afterwards. The lock is a listening socket on `127.0.0.1`
+(`e2e/lib/exclusive.ts`), from base port 29830; move it with `E2E_LOCK_BASE_PORT`.
+It serialises workers on **one host only**, not runners on different machines
+pointed at one deployment.
 
 Helpers: `skipUnlessMail()`, `skipUnlessGod()` — call at the top of a test to skip
 cleanly when the capability is absent.
@@ -187,9 +194,11 @@ pins the canonical list).
 ## Cleanup / isolation
 
 Isolation within a run is by construction: unique-per-worker emails and
-per-spec-created data, no shared fixtures. Full teardown is **environmental**, not
-per-test — there is no destructive DB helper here, and the only writer is the app,
-exactly as a real user.
+per-spec-created data. The exception is department domain ownership, which specs
+take turns on (`holdDeploymentLock`) and restore through the console in an
+`afterEach`. Otherwise full teardown is **environmental**, not per-test — there is
+no destructive DB helper here, and the only writer is the app, exactly as a real
+user.
 
 - **Locally**, rows accumulate: a full run leaves ~90 burner accounts, camps and
   registrations in the compose database, and repeated runs make screens like the org
@@ -270,3 +279,12 @@ unnoticed until the suite was first executed.
 - **Create-camp soft-warns on a near-duplicate name** and needs a second,
   confirming submit. `uniqueCampName` varies a suffix rather than the stem, so
   once the database holds a few camps a near-match is close to certain.
+- **`getByText(...).first()` can be a `display:none` copy at 360px.**
+  ResponsiveDataTable keeps the md+ `<table>` in the DOM beside the mobile
+  cards, and the supplier header badge is `hidden sm:block`, so `.first()`
+  passes on desktop and fails on `mobile-360`. Add `.filter({ visible: true })`
+  before `.first()` on positive checks (absence checks with `toHaveCount(0)`
+  should still count every copy).
+- **The `/standing` legend names every band on every supplier's page**, so an
+  unscoped `/^watch$/` passes in good standing too. Read the supplier's own
+  verdict through `standingVerdict()` (`specs/supplier/support.ts`).
