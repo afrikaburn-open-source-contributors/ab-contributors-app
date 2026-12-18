@@ -266,6 +266,21 @@ export const ProjectPermissionKey = z.enum([
   "manage_roles",
   "manage_members",
   "post_announcements",
+  // Camp money (docs/specifications/11-camp-budget-dues-and-claims.md): the camp's budget, every member's
+  // dues and every claim. Without it a member sees the totals and their own.
+  "manage_money",
+  // Camp layout (docs/specifications/12-camp-layout-editor.md): edit the camp's plan.
+  // Every current member VIEWS it; this is who changes it. The person who
+  // plans a camp's build is often not its lead.
+  "manage_layout",
+  // Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md): schedule, move and cancel the
+  // camp's meetings, and write the agenda, notes and "who came" on any
+  // meeting the holder can see. Every member in a meeting's audience READS it.
+  "schedule_meetings",
+  // Member records (docs/specifications/16-member-notes-and-duplicate-hints.md): read and write the camp's
+  // PRIVATE notes about its members. Never the member, never other members,
+  // never the org. A welfare lead is the usual holder.
+  "member_notes",
 ]);
 export type ProjectPermissionKey = z.infer<typeof ProjectPermissionKey>;
 
@@ -314,6 +329,10 @@ export const ProjectPermissions = z.object({
   manage_roles: z.boolean().optional(),
   manage_members: z.boolean().optional(),
   post_announcements: PostAnnouncementsScope.optional(),
+  manage_money: z.boolean().optional(),
+  manage_layout: z.boolean().optional(),
+  schedule_meetings: z.boolean().optional(),
+  member_notes: z.boolean().optional(),
 });
 export type ProjectPermissions = z.infer<typeof ProjectPermissions>;
 
@@ -325,6 +344,10 @@ export const PROJECT_PERMISSION_LABELS: Record<ProjectPermissionKey, string> = {
   manage_roles: "Manage roles",
   manage_members: "Manage members",
   post_announcements: "Post announcements",
+  manage_money: "Manage money",
+  manage_layout: "Edit the camp layout",
+  schedule_meetings: "Schedule meetings",
+  member_notes: "Keep private member notes",
 };
 
 // --- Officer catalog (docs/technical-spec/05-camp-roles-and-officers.md §"Officer roles") -----------------

@@ -14,6 +14,7 @@ import {
 } from "@quagga/core";
 import type { OfficerKey } from "@quagga/types";
 import { activeMembership } from "@quagga/db";
+import { removeFromCampTeams } from "./camp-teams-store";
 import { db, schema, withTransaction, type Tx } from "./db";
 import { getMemberPermissions } from "./roles-store";
 
@@ -202,6 +203,30 @@ export async function archiveMember(input: {
       .set({ handoverToMembershipId: null })
       .where(eq(schema.shiftAssignments.handoverToMembershipId, target.id));
 
+    // 6. WORK ACCESS PASSES (feature-source epic #53). A pass is a future commitment too:
+    //    a former member's pass goes back to the project. An APPROVED list
+    //    that loses a name stays approved — the org sees "1 removed since
+    //    approval" from the list's approved snapshot (docs/specifications/09-work-access-pass-requests.md). The
+    //    pass writes lock this membership row and re-check it is active, so
+    //    no pass can be written for them after this commits.
+    const freedPasses = await tx
+      .delete(schema.wapAllocations)
+      .where(eq(schema.wapAllocations.membershipId, target.id))
+      .returning({ id: schema.wapAllocations.id });
+
+    // 7. CAMP TEAMS (docs/specifications/14-camp-teams-and-team-chat.md). Only current camp members are
+    //    on a team: a former member comes off every team of this camp and
+    //    out of those teams' chats. Their shifts are handled above, not here.
+    await removeFromCampTeams(tx, {
+      userId: target.userId,
+      groupId: input.groupId,
+    });
+
+    // CAMP MONEY is deliberately untouched (docs/specifications/11-camp-budget-dues-and-claims.md): a
+    // former member keeps their dues, payments and claims — the books must
+    // add up. Those rows are keyed by user, not membership, and the money
+    // page lists them as "former".
+
     await tx.insert(schema.auditEvents).values({
       actorId: input.actorUserId,
       action: MEMBER_ARCHIVE_AUDIT_ACTION,
@@ -214,6 +239,7 @@ export async function archiveMember(input: {
         waivedOrgQuestionnaires: waivedOrg,
         revokedInvites: revoked.length,
         freedShiftSpots: freedShifts.length,
+        freedWorkAccessPasses: freedPasses.length,
       },
     });
     return { ok: true };
@@ -493,6 +519,11 @@ export async function restoreMember(input: {
       groupId: input.groupId,
     });
     await clearShiftsOnRestore(tx, {
+      userId: target.userId,
+      groupId: input.groupId,
+    });
+    // No team rows either: a restored member starts on no team, like a new one.
+    await removeFromCampTeams(tx, {
       userId: target.userId,
       groupId: input.groupId,
     });

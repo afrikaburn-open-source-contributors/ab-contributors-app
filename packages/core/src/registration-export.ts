@@ -27,6 +27,12 @@ export interface PlacementExportRow {
   contactEmail: string | null;
   expectedPopulation: number | null;
   areaDimensions: string | null;
+  /**
+   * The plot from the layout PINNED at submit (docs/specifications/12-camp-layout-editor.md):
+   * its size and area only, never the layout itself. Null when
+   * the camp sent no layout.
+   */
+  layoutPlot?: { width: number; depth: number; areaM2: number } | null;
   workAccessPasses: number | null;
   firstArrivalDate: string | null;
   amplifiedMusic: string | null;
@@ -36,6 +42,26 @@ export interface PlacementExportRow {
   familyFriendly: string | null;
   wranglerName: string | null;
   submittedAt: Date | string | null;
+}
+
+/**
+ * A non-empty legacy count from the registration form
+ * (`s4_work_access_passes`), shown to the org as "Asked at registration: N".
+ * Null when nobody typed one (or typed 0). Work Access Passes are requested on
+ * the project's Passes page now (docs/specifications/09-work-access-pass-requests.md, "The old registration-form
+ * field"); a registration from an edition after that never has one, and every
+ * surface that shows the old number hides it rather than render an empty
+ * answer to a question nobody was asked.
+ */
+export function legacyWapAsk(s4WorkAccessPasses: number | null): number | null {
+  return s4WorkAccessPasses != null && s4WorkAccessPasses > 0
+    ? s4WorkAccessPasses
+    : null;
+}
+
+/** Metres to at most one decimal, as every layout readout shows them. */
+function oneDecimal(v: number | undefined): number | null {
+  return v === undefined ? null : Math.round(v * 10) / 10;
 }
 
 interface Column {
@@ -52,7 +78,21 @@ const COLUMNS: readonly Column[] = [
   { header: "Categories", value: (r) => r.categories?.join("; ") ?? null },
   { header: "Expected population", value: (r) => r.expectedPopulation },
   { header: "Area dimensions", value: (r) => r.areaDimensions },
-  { header: "Work Access Passes", value: (r) => r.workAccessPasses },
+  // From the pinned layout (Spec 12): numbers, so placement can sort on
+  // them, beside the camp's own free-text answer above.
+  { header: "Layout width (m)", value: (r) => oneDecimal(r.layoutPlot?.width) },
+  { header: "Layout depth (m)", value: (r) => oneDecimal(r.layoutPlot?.depth) },
+  {
+    header: "Layout area (m²)",
+    value: (r) =>
+      r.layoutPlot ? Math.round(r.layoutPlot.areaM2) : null,
+  },
+  // The OLD registration-form number only (blank for an edition that never
+  // asked it). The real requests and names are the passes export.
+  {
+    header: "Work Access Passes asked at registration",
+    value: (r) => legacyWapAsk(r.workAccessPasses),
+  },
   { header: "First arrival", value: (r) => r.firstArrivalDate },
   { header: "Amplified sound", value: (r) => r.amplifiedMusic },
   { header: "Placement 1st choice", value: (r) => r.placementFirstChoice },
