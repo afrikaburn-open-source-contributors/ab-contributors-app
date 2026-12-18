@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { schema } from "@quagga/db";
-import { dbMock, uniqueViolation } from "@/test/db-mock";
+import { boundStrings, dbMock, uniqueViolation } from "@/test/db-mock";
 
 vi.mock("../db", async () => (await import("@/test/db-mock")).dbModuleMock());
 
@@ -507,6 +509,25 @@ describe("ensureMembershipWithRefCode", () => {
     expect(dbMock.writesTo(schema.memberships)).toHaveLength(2);
   });
 
+  it("reports what the upsert did: inserted, restored or unchanged", async () => {
+    const ensure = () =>
+      dbMock.runTransaction(async (tx) =>
+        ensureMembershipWithRefCode(tx, {
+          userId: VIEWER,
+          groupId: MAD_HATTERS,
+          groupName: "Mad Hatters",
+          role: "member",
+        }),
+      );
+    dbMock.queue([{ refCode: "MAH-M001" }], [{ inserted: true }]);
+    expect(await ensure()).toBe("inserted");
+    dbMock.queue([{ refCode: "MAH-M001" }], [{ inserted: false }]);
+    expect(await ensure()).toBe("restored");
+    // An ACTIVE member: the conflict's `setWhere` refuses, no row comes back.
+    dbMock.queue([{ refCode: "MAH-M001" }], []);
+    expect(await ensure()).toBe("unchanged");
+  });
+
   it("gives up with an error after five attempts", async () => {
     for (let i = 0; i < 5; i++) {
       dbMock.queue([{ refCode: "MAH-M001" }], uniqueViolation());
@@ -551,10 +572,57 @@ describe("leaveCamp — the no-lockout backstop on the way out", () => {
   });
 
   it("lets the LAST member leave, lead or not", async () => {
-    dbMock.queue([{ role: "lead" }], [{ count: 0 }], []);
+    // The membership delete returns the active row it removed.
+    dbMock.queue([{ role: "lead" }], [{ count: 0 }], [{ id: "membership-1" }]);
 
     expect(await leaveCamp(VIEWER, MAD_HATTERS)).toEqual({ ok: true });
-    expect(dbMock.queriesOfKind("delete")).toHaveLength(1);
+    // The membership, and — in the SAME transaction — their rows on this
+    // camp's teams and in those teams' chats (docs/specifications/14-camp-teams-and-team-chat.md): team
+    // rows are keyed by user, so the membership delete cannot cascade to them.
+    // The MEMBERSHIP goes first: a racing team join/add holds it FOR SHARE,
+    // so the delete waits for that write to commit and the team cleanup after
+    // it sees (and deletes) the rows it wrote. Cleanup-first left an orphan
+    // seat and chat row that came back on rejoin.
+    const deletes = dbMock.queriesOfKind("delete");
+    expect(deletes.map((d) => d.arg("delete"))).toEqual([
+      schema.memberships,
+      schema.teamMembers,
+      schema.conversationParticipants,
+      // The camp's private notes ABOUT them and any duplicate dismissal
+      // naming them (docs/specifications/16-member-notes-and-duplicate-hints.md) — keyed by user, so these
+      // too go explicitly, after the membership.
+      schema.memberNotes,
+      schema.memberDuplicateDismissals,
+    ]);
+    for (const d of deletes) {
+      expect(d.tx).toBe(true);
+      expect(boundStrings(d)).toContain(VIEWER);
+    }
+    // Scoped to THIS camp: another camp's notes about them are its own.
+    for (const d of deletes.slice(3)) {
+      expect(boundStrings(d)).toContain(MAD_HATTERS);
+    }
+    // Scoped to THIS camp's teams, never every team the person is on: the
+    // team subquery the deletes read selects this camp's teams.
+    const campTeams = dbMock
+      .queriesTouching(schema.shiftTeams)
+      .filter((q) => q.kind === "select");
+    expect(campTeams).toHaveLength(1);
+    expect(boundStrings(campTeams[0]!)).toContain(MAD_HATTERS);
+  });
+
+  it("keeps the camp's notes when an archive won the race: the delete removed no active row", async () => {
+    // The role read saw an active member; by the delete, an archive had made
+    // them a former member, so the active-only delete returns nothing.
+    dbMock.queue([{ role: "member" }], []);
+
+    expect(await leaveCamp(VIEWER, MAD_HATTERS)).toEqual({ ok: true });
+    const deletes = dbMock.queriesOfKind("delete");
+    expect(deletes.map((d) => d.arg("delete"))).toEqual([schema.memberships]);
+    expect(deletes[0]!.called("returning")).toBe(true);
+    // No member-records delete: an archived member's notes are the camp's.
+    expect(dbMock.writesTo(schema.memberNotes)).toHaveLength(0);
+    expect(dbMock.writesTo(schema.memberDuplicateDismissals)).toHaveLength(0);
   });
 
   it("REFUSES someone who is not a member", async () => {
@@ -572,6 +640,51 @@ describe("leaveCamp — the no-lockout backstop on the way out", () => {
 
     expect(await leaveCamp(VIEWER, MAD_HATTERS)).toEqual({ ok: true });
   });
+});
+
+describe("leaveCamp — an archive that lands mid-leave deletes nothing (#42)", () => {
+  // THE RACE. leaveCamp reads the viewer's role, then deletes their row. A
+  // lead can archive the viewer between those two statements; the row is then
+  // a FORMER membership, and it and its history are the camp's to keep
+  // (CDB-036). The only thing standing between that row and the delete is the
+  // delete's own `activeMembership()` filter, so this pins it on the statement
+  // Postgres would receive, rendered by drizzle's real Postgres dialect. The
+  // mock cannot run the two statements concurrently; what it can show is that
+  // the delete, whenever it lands, matches no archived row.
+  //
+  // Checked by removing `activeMembership()` from the delete in
+  // groups-store.ts: both cases below go red.
+  const dialect = new PgDialect();
+
+  it.each([
+    // Member: the role read, then the delete.
+    ["an ordinary member", [[{ role: "member" }], []]],
+    // Last lead: the role read, the count of others, then the delete.
+    ["the last lead", [[{ role: "lead" }], [{ count: 0 }], []]],
+  ] as const)(
+    "%s: the delete matches only an active row for this user and camp",
+    async (_who, answers) => {
+      // The role read answers from BEFORE the archive (still a member).
+      dbMock.queue(...answers);
+
+      expect(await leaveCamp(VIEWER, MAD_HATTERS)).toEqual({ ok: true });
+
+      const del = dbMock.onlyQuery("delete");
+      expect(del.arg("delete")).toBe(schema.memberships);
+      const { sql, params } = dialect.sqlToQuery(del.arg("where") as SQL);
+      expect(sql).toContain('"memberships"."archived_at" is null');
+      const bound = (column: string) => {
+        const m = sql.match(
+          new RegExp(`"memberships"\\."${column}" = \\$(\\d+)`),
+        );
+        return m ? params[Number(m[1]) - 1] : undefined;
+      };
+      expect(bound("user_id")).toBe(VIEWER);
+      expect(bound("group_id")).toBe(MAD_HATTERS);
+      // ANDed, not ORed: an `or(...)` around the filter would void it.
+      expect(sql).not.toMatch(/ or /i);
+    },
+  );
 });
 
 describe("getViewerRole / listMyCamps", () => {

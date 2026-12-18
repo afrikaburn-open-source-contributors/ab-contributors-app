@@ -2,6 +2,7 @@ import type { SectionKey } from "@quagga/types";
 import { SECTION_KEYS } from "@quagga/types";
 import { isWithinWordLimit } from "./word-count";
 import { isNoAmplifiedSound } from "./sound";
+import { safetyGatesComplete } from "./registration-safety";
 
 // Per-section completeness predicates (build-spec §Core logic: "submit-gate —
 // all six complete — define per-section completeness predicates"). These are
@@ -40,6 +41,24 @@ export interface RegistrationSectionData {
   s4ExpectedPopulation?: number | null;
   s4FirstArrivalDate?: string | null;
   s4AreaDimensions?: string | null;
+  /**
+   * The camp has drawn a layout for this registration
+   * (docs/specifications/12-camp-layout-editor.md, "derive over ask"). The layout
+   * states the plot's size, so the free-text area dimensions become optional.
+   * Never written into `s4_area_dimensions`; the other section-4 answers are
+   * still required, so a layout alone — or one carried from last year
+   * (Spec 12) — never completes the section.
+   */
+  hasLayout?: boolean | null;
+  /**
+   * The three safety gates and the fire follow-up
+   * (docs/specifications/17-registration-power-fire-gas-water.md). Null = not answered. A layout
+   * suggestion is NOT an answer: only what the camp saved counts.
+   */
+  s4HasGenerator?: boolean | null;
+  s4HasFire?: boolean | null;
+  s4FireKinds?: readonly string[] | null;
+  s4HasGasOrFuel?: boolean | null;
 
   // Section 5 — Sound & placement
   s5AmplifiedMusic?: string | null;
@@ -93,7 +112,12 @@ const SECTION_PREDICATES: Record<
   size_logistics: (d) =>
     positive(d.s4ExpectedPopulation) &&
     filled(d.s4FirstArrivalDate) &&
-    filled(d.s4AreaDimensions),
+    (filled(d.s4AreaDimensions) || d.hasLayout === true) &&
+    // G1–G3, and at least one fire kind when G2 is yes. Stored rows marked
+    // complete before these gates existed stay so until their next save — by
+    // decision, no backfill and no recompute on read (spec §"Stored
+    // completed_sections").
+    safetyGatesComplete(d),
 
   // A rig needs a sound plan; acoustic camps don't. Placement 1st choice and a
   // family-friendly answer are always required.
@@ -125,3 +149,23 @@ export function completedSectionsFor(
 ): SectionKey[] {
   return SECTION_KEYS.filter((key) => isSectionComplete(key, data));
 }
+
+/**
+ * The stored completed set, refreshed for a layout drawn since it was
+ * computed: `completed_sections` is written by the wizard's autosave, so a
+ * layout created afterwards would leave section 4 shown incomplete although
+ * the camp owes nothing more there. Returns the new set in canonical order,
+ * or null when nothing changes.
+ */
+export function completedSectionsWithLayout(
+  completed: readonly string[],
+  data: RegistrationSectionData,
+): SectionKey[] | null {
+  if (completed.includes("size_logistics")) return null;
+  if (!isSectionComplete("size_logistics", { ...data, hasLayout: true })) {
+    return null;
+  }
+  const next = new Set<string>([...completed, "size_logistics"]);
+  return SECTION_KEYS.filter((k) => next.has(k));
+}
+

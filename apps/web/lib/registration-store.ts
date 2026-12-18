@@ -5,6 +5,8 @@ import {
   buildCarryForwardPatch,
   changedFields,
   completedSectionsFor,
+  completedSectionsWithLayout,
+  normalizeFireAnswer,
   deriveOnboardingProgress,
   filterPickerEligible,
   isSubmittable,
@@ -13,6 +15,7 @@ import {
   publicMemberName,
   resolveCampAction,
   selectComparisonPrior,
+  shouldPinLayoutSnapshot,
   type CampAction,
   type ComparisonBasis,
   type FieldChange,
@@ -26,7 +29,9 @@ import type {
   SectionReviewStatus,
   SupplierStanding,
 } from "@quagga/types";
+import { activeMembership } from "@quagga/db";
 import { db, schema, withTransaction, type Tx } from "./db";
+import { pinLayoutSnapshot, registrationHasLayout } from "./camp-layout-store";
 
 // Camp-side data access + mutations for the registration wizard. Server-only;
 // the state machine + completeness predicates live in @quagga/core so this
@@ -85,6 +90,7 @@ export async function getRegistrationCampContext(
         and(
           eq(schema.memberships.userId, viewerId),
           eq(schema.memberships.groupId, group.id),
+          activeMembership(),
         ),
       )
       .limit(1);
@@ -286,6 +292,7 @@ async function resolveReplyAuthors(
           eq(schema.memberships.groupId, org.id),
           inArray(schema.memberships.userId, authorIds),
           inArray(schema.memberships.role, ["god", "org_staff"]),
+          activeMembership(),
         ),
       );
     for (const m of orgMembers) orgStaff.add(m.userId);
@@ -417,9 +424,15 @@ export interface RegistrationValues {
   s3GiftingFood: boolean | null;
   s4ExpectedPopulation: number | null;
   s4FirstArrivalDate: string | null;
-  s4WorkAccessPasses: number | null;
   s4AreaDimensions: string | null;
   s4LayoutUploadUrls: string[];
+  /** The safety gates (docs/specifications/17-registration-power-fire-gas-water.md). Null = not
+   * answered; a layout suggestion is never written here until the camp
+   * touches section 4. */
+  s4HasGenerator: boolean | null;
+  s4HasFire: boolean | null;
+  s4FireKinds: string[];
+  s4HasGasOrFuel: boolean | null;
   s5AmplifiedMusic: string | null;
   s5SoundPlan: string | null;
   s5PlacementFirstChoice: string | null;
@@ -438,9 +451,11 @@ export interface RegistrationValues {
 function toSectionData(
   campName: string,
   v: RegistrationValues,
+  hasLayout = false,
 ): RegistrationSectionData {
   return {
     campName,
+    hasLayout,
     campDescription: v.campDescription,
     s1ContactEmail: v.s1ContactEmail,
     s2LntPlan: v.s2LntPlan,
@@ -453,6 +468,10 @@ function toSectionData(
     s4ExpectedPopulation: v.s4ExpectedPopulation,
     s4FirstArrivalDate: v.s4FirstArrivalDate,
     s4AreaDimensions: v.s4AreaDimensions,
+    s4HasGenerator: v.s4HasGenerator,
+    s4HasFire: v.s4HasFire,
+    s4FireKinds: v.s4FireKinds,
+    s4HasGasOrFuel: v.s4HasGasOrFuel,
     s5AmplifiedMusic: v.s5AmplifiedMusic,
     s5SoundPlan: v.s5SoundPlan,
     s5PlacementFirstChoice: v.s5PlacementFirstChoice,
@@ -488,7 +507,16 @@ export async function saveRegistrationDraft(input: {
   }
 
   const v = input.values;
-  const completed = completedSectionsFor(toSectionData(input.group.name, v));
+  let completed = completedSectionsFor(toSectionData(input.group.name, v));
+  // A drawn layout makes the area dimensions optional (Spec 12).
+  // Asked only when it could change the answer.
+  if (
+    existing &&
+    !completed.includes("size_logistics") &&
+    (await registrationHasLayout(existing.id))
+  ) {
+    completed = completedSectionsFor(toSectionData(input.group.name, v, true));
+  }
 
   const columns = {
     s1ContactEmail: v.s1ContactEmail,
@@ -505,9 +533,18 @@ export async function saveRegistrationDraft(input: {
     s3GiftingFood: v.s3GiftingFood,
     s4ExpectedPopulation: v.s4ExpectedPopulation,
     s4FirstArrivalDate: v.s4FirstArrivalDate,
-    s4WorkAccessPasses: v.s4WorkAccessPasses,
+    // `s4_work_access_passes` is no longer written (docs/specifications/09-work-access-pass-requests.md §"The old
+    // registration-form field"): passes are asked on the Passes page once
+    // AfrikaBurn opens requests. Leaving it out of the upsert keeps a value an
+    // earlier edition's form wrote, which the org sees as "Asked at
+    // registration: N".
     s4AreaDimensions: v.s4AreaDimensions,
     s4LayoutUploadUrls: v.s4LayoutUploadUrls,
+    s4HasGenerator: v.s4HasGenerator,
+    s4HasFire: v.s4HasFire,
+    // Answering G2 = No clears the kinds (spec §"Questionnaire vs columns").
+    s4FireKinds: normalizeFireAnswer(v.s4HasFire, v.s4FireKinds),
+    s4HasGasOrFuel: v.s4HasGasOrFuel,
     s5AmplifiedMusic: v.s5AmplifiedMusic,
     s5SoundPlan: v.s5SoundPlan,
     s5PlacementFirstChoice: v.s5PlacementFirstChoice,
@@ -622,6 +659,8 @@ export async function applyCampAction(input: {
   groupId: string;
   editionId: string;
   action: CampAction;
+  /** Who acted — recorded on a pinned layout snapshot and its audit row. */
+  actorUserId?: string | null;
 }): Promise<TransitionResult> {
   const existing = await getRegistration(input.groupId, input.editionId);
   if (!existing) {
@@ -657,30 +696,76 @@ export async function applyCampAction(input: {
   // check and the write were not the same instant. Guarding on the exact status
   // makes the losing writer update zero rows, and zero rows is reported back
   // rather than silently accepted as a success.
-  const updated = await db()
-    .update(schema.registrations)
-    .set({
-      status: target,
-      updatedAt: new Date(),
-      // THE REVIEWER'S WORDS BELONG TO THE STATE THEY WERE SAID ABOUT.
-      // `decision_reason` holds the reason for the CURRENT state, and a camp
-      // moving itself out of `changes_requested` has acted on that feedback —
-      // carrying it into `submitted` left "From the reviewer: your LNT section
-      // needs more detail" sitting under "Submitted — awaiting review", which
-      // reads as though AfrikaBurn is still asking. Same for a withdrawal.
-      // The org's own decide path already clears it on any transition that
-      // carries no reason; this is the camp-side half of the same invariant
-      // (migration 0027 corrected the rows 0025's backfill wrote).
-      decisionReason: null,
-      ...(target === "submitted" ? { submittedAt: new Date() } : {}),
-    })
-    .where(
-      and(
-        eq(schema.registrations.id, existing.id),
-        eq(schema.registrations.status, existing.status),
-      ),
-    )
-    .returning({ id: schema.registrations.id });
+  //
+  // A SUBMIT PINS THE LAYOUT (docs/specifications/12-camp-layout-editor.md). The pin
+  // is written in the same transaction as the status change, stamped with
+  // the same `submitted_at`, so AfrikaBurn can never see a submission without
+  // the plan the camp sent with it, or a plan from a submission that lost
+  // this compare-and-set.
+  const pin = shouldPinLayoutSnapshot(input.action);
+  const now = new Date();
+  const values = {
+    status: target,
+    updatedAt: now,
+    // THE REVIEWER'S WORDS BELONG TO THE STATE THEY WERE SAID ABOUT.
+    // `decision_reason` holds the reason for the CURRENT state, and a camp
+    // moving itself out of `changes_requested` has acted on that feedback —
+    // carrying it into `submitted` left "From the reviewer: your LNT section
+    // needs more detail" sitting under "Submitted — awaiting review", which
+    // reads as though AfrikaBurn is still asking. Same for a withdrawal.
+    // The org's own decide path already clears it on any transition that
+    // carries no reason; this is the camp-side half of the same invariant
+    // (migration 0027 corrected the rows 0025's backfill wrote).
+    decisionReason: null,
+    ...(target === "submitted" ? { submittedAt: now } : {}),
+  };
+  const sameStatus = and(
+    eq(schema.registrations.id, existing.id),
+    eq(schema.registrations.status, existing.status),
+  );
+  const updated = pin
+    ? await withTransaction(async (tx) => {
+        const rows = await tx
+          .update(schema.registrations)
+          .set(values)
+          .where(sameStatus)
+          .returning({ id: schema.registrations.id });
+        if (rows.length > 0) {
+          const pinned = await pinLayoutSnapshot(tx, {
+            registrationId: existing.id,
+            submittedAt: now,
+            actorUserId: input.actorUserId ?? null,
+          });
+          // `completed_sections` is written by the wizard's autosave, so a
+          // layout drawn after the last save left section 4 stored as
+          // incomplete although the layout answers its dimensions
+          // (Spec 12). The submitted record must say what was sent.
+          const refreshed =
+            pinned === null
+              ? null
+              : completedSectionsWithLayout(existing.completedSections, {
+                  s4ExpectedPopulation: existing.s4ExpectedPopulation,
+                  s4FirstArrivalDate: existing.s4FirstArrivalDate,
+                  s4AreaDimensions: existing.s4AreaDimensions,
+                  s4HasGenerator: existing.s4HasGenerator,
+                  s4HasFire: existing.s4HasFire,
+                  s4FireKinds: existing.s4FireKinds,
+                  s4HasGasOrFuel: existing.s4HasGasOrFuel,
+                });
+          if (refreshed) {
+            await tx
+              .update(schema.registrations)
+              .set({ completedSections: refreshed })
+              .where(eq(schema.registrations.id, existing.id));
+          }
+        }
+        return rows;
+      })
+    : await db()
+        .update(schema.registrations)
+        .set(values)
+        .where(sameStatus)
+        .returning({ id: schema.registrations.id });
   if (updated.length === 0) {
     return {
       ok: false,

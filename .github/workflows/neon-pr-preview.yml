@@ -11,7 +11,7 @@ name: Neon preview branch for PR
 # from the PR head run before they land on main — needed to verify the monorepo
 # wiring on the first PR that introduces them. Secrets are only available to
 # same-repo PRs (forks get empty secrets and fail closed below).
-# Cleanup stays on pull_request_target (see neon-pr-cleanup.yml).
+# Cleanup is neon-pr-cleanup.yml: on PR close, plus a daily sweep.
 #
 # Dependabot is skipped on purpose. Under `pull_request`, Dependabot gets an
 # empty secret store, so NEON_API_KEY resolves to nothing and the job fails
@@ -59,6 +59,10 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_IDS: ${{ secrets.VERCEL_PROJECT_IDS }}
           HEAD_REF: ${{ github.event.pull_request.head.ref || inputs.head_ref }}
+          # Redeploy only this push's preview, never an older commit's.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # A manual run is usually to re-wire a branch, so always redeploy.
+          FORCE_REDEPLOY: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: |
           set -euo pipefail
           if [ -z "${NEON_API_KEY:-}" ] || [ -z "${NEON_PROJECT_ID:-}" ]; then

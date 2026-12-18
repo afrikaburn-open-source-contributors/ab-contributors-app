@@ -1,13 +1,24 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, GitCompare, History } from "lucide-react";
+import type { LayoutDocument } from "@quagga/types";
 import {
   canViewCampRegistration,
+  briefGasFuelSummary,
+  extinguisherEstimate,
+  fuelDepotAdvice,
+  getLayoutCatalog,
+  suggestGatesFromLayout,
+  formatPlotSize,
   pastSubmittedRegistrations,
   selectComparisonPrior,
 } from "@quagga/core";
 import { PreviewNotice } from "@/components/preview-notice";
-import { RegistrationWizard } from "@/components/registration/registration-wizard";
+import {
+  RegistrationWizard,
+  type WizardSafety,
+} from "@/components/registration/registration-wizard";
+import { findCampWrangler, getSavedGasFuelRecord } from "@/lib/gas-fuel-store";
 import { RegistrationSummary } from "@/components/registration/registration-summary";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getCurrentCampUser, enforceGate } from "@/lib/session";
@@ -26,6 +37,8 @@ import {
   type RegistrationValues,
 } from "@/lib/registration-store";
 import { CarryForwardBanner } from "@/components/registration/carry-forward-banner";
+import type { WizardLayout } from "@/components/registration/layout-section-card";
+import { loadCampLayout, loadLayoutAccess } from "@/lib/camp-layout-store";
 import {
   saveRegistrationDraftAction,
   submitRegistrationAction,
@@ -53,9 +66,12 @@ function emptyValues(description: string | null): RegistrationValues {
     s3GiftingFood: null,
     s4ExpectedPopulation: null,
     s4FirstArrivalDate: null,
-    s4WorkAccessPasses: null,
     s4AreaDimensions: null,
     s4LayoutUploadUrls: [],
+    s4HasGenerator: null,
+    s4HasFire: null,
+    s4FireKinds: [],
+    s4HasGasOrFuel: null,
     s5AmplifiedMusic: null,
     s5SoundPlan: null,
     s5PlacementFirstChoice: null,
@@ -71,6 +87,10 @@ function emptyValues(description: string | null): RegistrationValues {
   };
 }
 
+/**
+ * The camp's registration for the active edition: the wizard while it is a
+ * draft or has changes requested, the locked summary otherwise.
+ */
 export default async function RegistrationPage({
   params,
 }: {
@@ -199,9 +219,12 @@ export default async function RegistrationPage({
           s3GiftingFood: registration.s3GiftingFood,
           s4ExpectedPopulation: registration.s4ExpectedPopulation,
           s4FirstArrivalDate: registration.s4FirstArrivalDate,
-          s4WorkAccessPasses: registration.s4WorkAccessPasses,
           s4AreaDimensions: registration.s4AreaDimensions,
           s4LayoutUploadUrls: registration.s4LayoutUploadUrls,
+          s4HasGenerator: registration.s4HasGenerator,
+          s4HasFire: registration.s4HasFire,
+          s4FireKinds: registration.s4FireKinds ?? [],
+          s4HasGasOrFuel: registration.s4HasGasOrFuel,
           s5AmplifiedMusic: registration.s5AmplifiedMusic,
           s5SoundPlan: registration.s5SoundPlan,
           s5PlacementFirstChoice: registration.s5PlacementFirstChoice,
@@ -216,6 +239,61 @@ export default async function RegistrationPage({
           supplierIds: declaredIds,
         }
       : emptyValues(context.group.description);
+
+    // Section 4's camp layout (Spec 12): the size
+    // from a drawn layout, or the way in to draw one. Null where a layout
+    // does not apply (not a theme camp), through the same access check the
+    // layout page takes.
+    const layoutAccess = await loadLayoutAccess(slug, campUser.id);
+    let layout: WizardLayout | null = null;
+    let liveLayout: LayoutDocument | null = null;
+    if (layoutAccess) {
+      const view = await loadCampLayout(layoutAccess, {
+        id: context.editionId,
+        year: context.editionYear,
+      });
+      liveLayout = view.layout?.document ?? null;
+      layout = {
+        plotSize: view.summary ? formatPlotSize(view.summary) : null,
+        lastYear:
+          view.lastYear && layoutAccess.canEdit
+            ? {
+                editionYear: view.lastYear.editionYear,
+                size: formatPlotSize(view.lastYear.summary),
+                objectCount: view.lastYear.summary.totalObjectCount,
+              }
+            : null,
+        canStart: view.registration !== null,
+      };
+    }
+
+    // Section 4's safety context (docs/specifications/17-registration-power-fire-gas-water.md): the gate
+    // suggestions and the extinguishers from the LIVE layout (camp surfaces
+    // read the working plan; the org reads the pinned one), and the SAVED gas
+    // & fuel record — never a draft.
+    const [savedGasFuel, wrangler] = registration
+      ? await Promise.all([
+          getSavedGasFuelRecord(registration.id),
+          findCampWrangler(context.group.id, context.editionId),
+        ])
+      : [null, null];
+    const safety: WizardSafety = {
+      editionEndDate: edition.endDate,
+      suggestions: suggestGatesFromLayout(liveLayout),
+      extinguishers: liveLayout
+        ? extinguisherEstimate(
+            liveLayout,
+            getLayoutCatalog(context.editionYear),
+          )
+        : null,
+      gasFuel: {
+        savedSummary: savedGasFuel
+          ? briefGasFuelSummary(savedGasFuel.record)
+          : null,
+        advice: savedGasFuel ? fuelDepotAdvice(savedGasFuel.record) : false,
+        wranglerName: wrangler?.name ?? null,
+      },
+    };
 
     // The carry-forward offer, only while it is still an offer: once this
     // year's draft has been seeded there is nothing to bring across, and a
@@ -248,6 +326,8 @@ export default async function RegistrationPage({
           decisionReason={registration?.decisionReason ?? null}
           viewerUserId={campUser.id}
           blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
+          layout={layout}
+          safety={safety}
           saveAction={saveRegistrationDraftAction}
           submitAction={submitRegistrationAction}
           withdrawAction={withdrawRegistrationAction}

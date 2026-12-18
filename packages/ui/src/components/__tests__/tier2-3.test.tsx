@@ -20,6 +20,11 @@ const ALL_KINDS: NotificationKind[] = [
   "supplier",
   "security",
   "bulletin",
+  "shift",
+  "wap",
+  "money",
+  "meeting",
+  "team",
 ];
 
 describe("NotificationItem kind → icon map", () => {

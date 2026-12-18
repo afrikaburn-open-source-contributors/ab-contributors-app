@@ -31,6 +31,7 @@ import {
   canReadPersonalInformationIn,
   countCategoryUsage,
   deriveOfficerCoverage,
+  officerTriggersFromRegistration,
   deriveQuestionnaireCompletion,
   deriveRegistrationFunnel,
   deriveStatusBoardKpis,
@@ -44,7 +45,6 @@ import {
   orgRankFromRole,
   publicMemberName,
   sanitizeOrgPermissions,
-  soundLevelFromValue,
   summarizeOrgActor,
   systemManagerRefusal,
   type OfficerCoverage,
@@ -60,6 +60,7 @@ import {
   type SupplierOnboardingRollup,
   unownedDomains,
 } from "@quagga/core";
+import { activeMembership } from "@quagga/db";
 import { decryptField } from "@quagga/db/crypto";
 
 import { getDb, schema } from "@/lib/db";
@@ -281,6 +282,7 @@ async function loadAssignedRoles(
   const byUser = new Map<string, LoadedRole[]>();
   if (userIds.length === 0) return byUser;
   const db = getDb();
+  // former members: org-group rows only, and the org group is never archived.
   const rows = await db
     .select({
       userId: schema.memberships.userId,
@@ -446,6 +448,7 @@ export async function searchAccounts(
   // a non-hex character in it, is a name search and must not touch the id.
   const looksLikeId = /^[0-9a-f-]{8,}$/i.test(q);
 
+  // former members: the org-group row only, never archived.
   const rows = await db
     .select({
       userId: schema.users.id,
@@ -599,6 +602,7 @@ export async function getOrgRolesOverview(
         eq(schema.orgDepartments.id, schema.orgRoles.departmentId),
       )
       .orderBy(asc(schema.orgRoles.sort), asc(schema.orgRoles.name)),
+    // former members: org-group rows only, never archived.
     db
       .select({
         orgRoleId: schema.orgRoleAssignments.orgRoleId,
@@ -748,6 +752,7 @@ export async function getOrgRoleImpacts(
     throw new Error(systemManagerRefusal("see who would lose access"));
   }
   const db = getDb();
+  // former members: org-group rows only, never archived.
   const rows = await db
     .select({
       userId: schema.memberships.userId,
@@ -816,6 +821,7 @@ export async function getOrgAccessRoster(
   // `runsDeployment`. Page access must never imply the personal columns.
   const personal = seesPersonalInformation(actor, "accounts");
 
+  // former members: org-group rows only, never archived.
   const rows = await db
     .select({
       userId: schema.users.id,
@@ -976,7 +982,8 @@ export interface RegistrationDetail {
     description: string | null;
     joinability: string;
   };
-  edition: { id: string; name: string; year: number };
+  /** `endDate` (ISO date) is null only for the "Unknown edition" fallback. */
+  edition: { id: string; name: string; year: number; endDate: string | null };
   reviews: SectionReviewRow[];
   supplierDeclarations: SupplierDeclarationRow[];
   decidedByEmail: string | null;
@@ -1079,6 +1086,7 @@ export async function getRegistrationDetail(
       id: schema.editions.id,
       name: schema.editions.name,
       year: schema.editions.year,
+      endDate: schema.editions.endDate,
     })
     .from(schema.editions)
     .where(eq(schema.editions.id, registration.editionId))
@@ -1154,6 +1162,7 @@ export async function getRegistrationDetail(
       id: registration.editionId,
       name: "Unknown edition",
       year: 0,
+      endDate: null,
     },
     reviews: reviews.map((r) => ({
       id: r.id,
@@ -1227,6 +1236,7 @@ async function getSectionReviewReplies(
       .where(eq(schema.groups.kind, "org"))
       .limit(1);
     if (org) {
+      // former members: the org group, never archived.
       const orgMembers = await db
         .select({ userId: schema.memberships.userId })
         .from(schema.memberships)
@@ -1327,6 +1337,9 @@ export async function getRegistrationOfficers(
     .where(
       and(
         eq(schema.memberships.groupId, groupId),
+        // A former member is not this camp's officer any more (CDB-036), and
+        // their contact is no longer the camp's to disclose.
+        activeMembership(),
         eq(schema.projectRoles.kind, "officer"),
         eq(schema.memberRoleAssignments.consentStatus, "accepted"),
         eq(schema.memberRoleAssignments.orgVisible, true),
@@ -1392,7 +1405,7 @@ export async function getRegistrationRoster(
     })
     .from(schema.memberships)
     .innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
-    .where(eq(schema.memberships.groupId, groupId))
+    .where(and(eq(schema.memberships.groupId, groupId), activeMembership()))
     .orderBy(asc(schema.users.username));
 
   return rows.map((r) => ({
@@ -1465,6 +1478,7 @@ export async function getRosterMemberDetail(
       and(
         eq(schema.memberships.groupId, groupId),
         eq(schema.memberships.userId, userId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -1786,6 +1800,9 @@ export async function getStatusBoard(
       groupId: schema.registrations.groupId,
       status: schema.registrations.status,
       soundRaw: schema.registrations.s5AmplifiedMusic,
+      hasGenerator: schema.registrations.s4HasGenerator,
+      hasFire: schema.registrations.s4HasFire,
+      hasGasOrFuel: schema.registrations.s4HasGasOrFuel,
     })
     .from(schema.registrations)
     .innerJoin(
@@ -1814,7 +1831,8 @@ export async function getStatusBoard(
       schema.memberships,
       eq(schema.memberships.id, schema.memberRoleAssignments.membershipId),
     )
-    .where(eq(schema.projectRoles.kind, "officer"));
+    // A former member's slot is vacant (CDB-036).
+    .where(and(eq(schema.projectRoles.kind, "officer"), activeMembership()));
 
   const assignedByGroup = new Map<string, Set<OfficerKey>>();
   for (const row of officerAssignmentRows) {
@@ -1831,12 +1849,8 @@ export async function getStatusBoard(
     .filter((r) => inFlight.has(r.status))
     .map((r) => ({
       isRegisteredOrInFlight: true,
-      triggers: {
-        soundLevel: soundLevelFromValue(r.soundRaw),
-        hasGenerators: false,
-        hasOpenFlame: false,
-        hasFuelStorage: false,
-      },
+      // The section 4 gates (docs/specifications/17-registration-power-fire-gas-water.md), mapped by core.
+      triggers: officerTriggersFromRegistration(r),
       assignedKeys: assignedByGroup.get(r.groupId) ?? new Set<OfficerKey>(),
     }));
 
@@ -1886,8 +1900,11 @@ export async function getStatusBoard(
       ),
     );
 
-  // Questionnaire completion — open activations for the edition + their
-  // required-action statuses.
+  // Questionnaire completion — open ORG activations for the edition + their
+  // required-action statuses. Org-authored only: a camp's questionnaire (and
+  // its onboarding, epic #54) is the camp's business — its title and how many
+  // of its members finished are visible to that camp's leads, never the
+  // console (docs/technical-spec/10-questionnaire-engine.md §Guardrails: results never cross scope).
   const activationRows = await db
     .select({
       id: schema.questionnaireActivations.id,
@@ -1898,6 +1915,7 @@ export async function getStatusBoard(
       and(
         eq(schema.questionnaireActivations.editionId, edition.id),
         eq(schema.questionnaireActivations.status, "open"),
+        eq(schema.questionnaireActivations.authoredScope, "org"),
       ),
     );
   const activationIds = activationRows.map((a) => a.id);
@@ -1983,6 +2001,7 @@ export async function getWranglerCandidates(
   orgGroupId: string,
 ): Promise<WranglerCandidate[]> {
   const db = getDb();
+  // former members: org-group rows only, never archived.
   const rows = await db
     .select({
       userId: schema.users.id,

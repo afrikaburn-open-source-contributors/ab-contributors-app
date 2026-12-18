@@ -29,6 +29,9 @@ import type {
   MembershipRole,
   RegistrationStatus,
 } from "@quagga/types";
+import { activeMembership, formerMembership } from "@quagga/db";
+import { removeFromCampTeams } from "./camp-teams-store";
+import { removeMemberRecordsForCamp } from "./member-records-store";
 import { db, schema, withTransaction, type Tx } from "./db";
 
 /** One category chip on a directory card (org-defined per-edition taxonomy). */
@@ -90,7 +93,9 @@ async function memberCounts(groupIds: string[]): Promise<Map<string, number>> {
       count: sql<number>`count(*)::int`,
     })
     .from(schema.memberships)
-    .where(inArray(schema.memberships.groupId, groupIds))
+    .where(
+      and(inArray(schema.memberships.groupId, groupIds), activeMembership()),
+    )
     .groupBy(schema.memberships.groupId);
   return new Map(rows.map((r) => [r.groupId, r.count]));
 }
@@ -139,7 +144,9 @@ export async function listDirectory(input: {
         role: schema.memberships.role,
       })
       .from(schema.memberships)
-      .where(eq(schema.memberships.userId, input.viewerId));
+      .where(
+        and(eq(schema.memberships.userId, input.viewerId), activeMembership()),
+      );
     for (const m of memberships) viewerRoles.set(m.groupId, m.role);
   }
 
@@ -228,6 +235,9 @@ export async function nextMemberRefCode(
   groupId: string,
   groupName: string,
 ): Promise<string> {
+  // former members: an archived member KEEPS their ref code (a re-invite
+  // restores it), so the sequence must count them or it would hand out a code
+  // that is already taken.
   const rows = await db()
     .select({ refCode: schema.memberships.refCode })
     .from(schema.memberships)
@@ -239,6 +249,7 @@ export async function nextMemberRefCode(
   let prefix = establishedCampPrefix(existing);
   if (!prefix) {
     // First coded member of this camp — pick a prefix distinct from all others.
+    // former members: prefixes are camp identity, archived rows included.
     const otherRows = await db()
       .select({ refCode: schema.memberships.refCode })
       .from(schema.memberships)
@@ -267,6 +278,15 @@ export async function nextMemberRefCode(
  * poison the whole enclosing transaction — the savepoint lets a colliding
  * attempt roll back on its own and the loop recompute the next sequence.
  */
+/**
+ * What {@link ensureMembershipWithRefCode} actually did to the row, read from
+ * the write itself. A caller must decide restore-only side effects (dropping
+ * custom roles, the restore audit) from THIS, not from a read taken before
+ * its transaction: two redemptions racing for one former member both see
+ * "former" up front, but only one of them restores the row.
+ */
+export type EnsureMembershipOutcome = "inserted" | "restored" | "unchanged";
+
 export async function ensureMembershipWithRefCode(
   tx: Tx,
   input: {
@@ -275,12 +295,12 @@ export async function ensureMembershipWithRefCode(
     groupName: string;
     role: MembershipRole;
   },
-): Promise<void> {
+): Promise<EnsureMembershipOutcome> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const refCode = await nextMemberRefCode(input.groupId, input.groupName);
     try {
-      await tx.transaction(async (sp) => {
-        await sp
+      return await tx.transaction(async (sp) => {
+        const [row] = await sp
           .insert(schema.memberships)
           .values({
             userId: input.userId,
@@ -288,11 +308,25 @@ export async function ensureMembershipWithRefCode(
             role: input.role,
             refCode,
           })
-          .onConflictDoNothing({
+          // An ACTIVE member: nothing changes (the old do-nothing). A FORMER
+          // member (CDB-036): the invite restores their archived row — same
+          // ref code, same history — rather than failing on the (user, group)
+          // unique index or leaving them archived with a spent invite. The
+          // role is the one THIS invite grants, never the one they held when
+          // archived: a plain member invite must not quietly hand a former
+          // co-lead their structural role back.
+          .onConflictDoUpdate({
             target: [schema.memberships.userId, schema.memberships.groupId],
-          });
+            set: { archivedAt: null, archivedByUserId: null, role: input.role },
+            setWhere: formerMembership(),
+          })
+          // No row: an ACTIVE member, left alone. A row: inserted, or the
+          // archived row restored — Postgres's `xmax = 0` holds only for a
+          // freshly inserted tuple, never for one the conflict updated.
+          .returning({ inserted: sql<boolean>`(xmax = 0)` });
+        if (!row) return "unchanged";
+        return row.inserted ? "inserted" : "restored";
       });
-      return;
     } catch (err) {
       // A ref-code collision (different unique index) — the savepoint rolled
       // back, so recompute and retry without poisoning the outer transaction.
@@ -368,7 +402,7 @@ export async function getCampBySlug(
     })
     .from(schema.memberships)
     .innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
-    .where(eq(schema.memberships.groupId, group.id));
+    .where(and(eq(schema.memberships.groupId, group.id), activeMembership()));
 
   const members: CampMember[] = memberRows.map((m) => ({
     membershipId: m.membershipId,
@@ -498,6 +532,7 @@ export async function searchCampDirectory(
         and(
           eq(schema.memberships.userId, viewerId),
           inArray(schema.memberships.groupId, matchIds),
+          activeMembership(),
         ),
       );
     for (const m of memberships) memberSet.add(m.groupId);
@@ -717,7 +752,11 @@ export async function getPublicBurnerProfile(
     .from(schema.memberships)
     .innerJoin(schema.groups, eq(schema.groups.id, schema.memberships.groupId))
     .where(
-      and(eq(schema.memberships.userId, userId), ne(schema.groups.kind, "org")),
+      and(
+        eq(schema.memberships.userId, userId),
+        ne(schema.groups.kind, "org"),
+        activeMembership(),
+      ),
     );
 
   const groupIds = membershipRows.map((r) => r.groupId);
@@ -961,6 +1000,7 @@ export async function getViewerRole(
       and(
         eq(schema.memberships.userId, userId),
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -983,6 +1023,7 @@ export async function leaveCamp(
         and(
           eq(schema.memberships.groupId, groupId),
           ne(schema.memberships.userId, userId),
+          activeMembership(),
         ),
       );
     if ((others[0]?.count ?? 0) > 0) {
@@ -993,15 +1034,71 @@ export async function leaveCamp(
       };
     }
   }
-  await db()
-    .delete(schema.memberships)
+  await withTransaction(async (tx) => {
+    // The membership goes FIRST. Every team write locks the person's
+    // membership FOR SHARE before inserting a seat and a chat row
+    // (camp-teams-store.ts): deleting it first either waits for such a write
+    // to commit — and the team cleanup below, a later statement, then sees and
+    // deletes its rows — or makes the write find no membership and refuse.
+    // The other way round, a racing join/add committed its rows after the
+    // cleanup had looked, leaving an orphan seat that came back on rejoin.
+    //
+    // Active rows only: an archive that lands between the role read above and
+    // this delete has made them a FORMER member, and that row and its history
+    // are the camp's to keep (CDB-036). Leaving then deletes nothing, and the
+    // cleanup below is skipped: the archive already took them off every team,
+    // and an archived member's notes are kept (Spec 16).
+    const removed = await tx
+      .delete(schema.memberships)
+      .where(
+        and(
+          eq(schema.memberships.userId, userId),
+          eq(schema.memberships.groupId, groupId),
+          activeMembership(),
+        ),
+      )
+      .returning({ id: schema.memberships.id });
+    if (removed.length === 0) return;
+    // Off every team of this camp and out of their chats, in the same
+    // transaction (docs/specifications/14-camp-teams-and-team-chat.md): team rows are keyed by user, so
+    // the membership's delete does not cascade to them.
+    await removeFromCampTeams(tx, { userId, groupId });
+    // The camp's private notes about them and any "not the same person"
+    // dismissal naming them go too (docs/specifications/16-member-notes-and-duplicate-hints.md). Keyed by
+    // user, so the membership's delete does not cascade to them; after it,
+    // so a note write racing this one waits on the membership lock and then
+    // finds nobody, or committed first and is deleted here. Only when the
+    // delete above removed their ACTIVE row: an archive that won the race
+    // keeps the camp's notes about a former member.
+    await removeMemberRecordsForCamp(tx, { userId, groupId });
+  });
+  return { ok: true };
+}
+
+/**
+ * The structural role `userId` held when archived from `groupId`, or null when
+ * they are not a FORMER member of it. Read before an invite is redeemed: the
+ * restore that invite would perform (groups-store
+ * `ensureMembershipWithRefCode`) must pass @quagga/core `canRestoreMember`
+ * with the invite's creator as the actor, and that rule depends on the role
+ * the person held (only the lead may restore a former co-lead).
+ */
+export async function formerMembershipRole(
+  userId: string,
+  groupId: string,
+): Promise<MembershipRole | null> {
+  const [row] = await db()
+    .select({ role: schema.memberships.role })
+    .from(schema.memberships)
     .where(
       and(
         eq(schema.memberships.userId, userId),
         eq(schema.memberships.groupId, groupId),
+        formerMembership(),
       ),
-    );
-  return { ok: true };
+    )
+    .limit(1);
+  return row?.role ?? null;
 }
 
 /** Groups the user is a member of (for the nav / home). */
@@ -1019,6 +1116,6 @@ export async function listMyCamps(
     })
     .from(schema.memberships)
     .innerJoin(schema.groups, eq(schema.groups.id, schema.memberships.groupId))
-    .where(eq(schema.memberships.userId, userId));
+    .where(and(eq(schema.memberships.userId, userId), activeMembership()));
   return rows.filter((r) => r.kind !== "org");
 }

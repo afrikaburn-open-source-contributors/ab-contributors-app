@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AudienceSpec } from "./audience";
+import { AUDIENCE_MAX_TEAMS, AudienceSpecWithoutTeams } from "./audience";
 
 // Notifications & bulletins (docs/technical-spec/11-bulletins-and-notifications.md). One inbox, two
 // origins: personal event notifications + org `bulletin` broadcasts. This file
@@ -21,6 +21,20 @@ export const NotificationKind = z.enum([
   "supplier",
   "security",
   "bulletin",
+  // Camp shifts (epic #57): assigned, handed on, changed or cancelled.
+  "shift",
+  // Work Access Passes (feature-source epic #53): requests opened, granted or declined; a
+  // pass list approved or returned. In-app only.
+  "wap",
+  // Camp money (docs/specifications/11-camp-budget-dues-and-claims.md): dues set, money recorded as
+  // received, a claim submitted or decided. In-app only.
+  "money",
+  // Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md): a meeting scheduled, moved or
+  // cancelled, to the people it is for. In-app only.
+  "meeting",
+  // Camp teams (docs/specifications/14-camp-teams-and-team-chat.md): "You were added to {team}" when a
+  // lead adds you. In-app only.
+  "team",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
@@ -47,7 +61,7 @@ export type NotificationPayload = z.infer<typeof NotificationPayload>;
 export const BulletinComposeInput = z.object({
   title: z.string().trim().min(1, "Give the bulletin a title.").max(200),
   bodyMd: z.string().trim().min(1, "Write the bulletin body.").max(20000),
-  audience: AudienceSpec,
+  audience: AudienceSpecWithoutTeams,
   pinned: z.boolean().default(false),
   publish: z.boolean().default(false),
 });
@@ -106,8 +120,10 @@ export const CampAnnouncementDraftInput = z.object({
     .trim()
     .min(1, "Write the announcement.")
     .max(20000, "That announcement is too long."),
-  mode: z.enum(["everyone", "roles"]),
+  mode: z.enum(["everyone", "roles", "teams"]),
   roleIds: z.array(z.string().uuid()).max(100).default([]),
+  /** Camp teams (`shift_teams.id`), read only when `mode` is `teams`. */
+  teamIds: z.array(z.string().uuid()).max(AUDIENCE_MAX_TEAMS).default([]),
   presentation: AnnouncementPresentation.default("feed"),
   pinOnPublish: z.boolean().default(false),
   /** Empty string from the form means "no link". */

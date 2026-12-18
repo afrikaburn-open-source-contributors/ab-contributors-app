@@ -6,12 +6,12 @@
 profile, a camp registers for an edition, and AfrikaBurn staff review what comes
 in. It replaces a patchwork of Google Forms, WhatsApp threads and spreadsheets.
 
-[![CI](https://github.com/afrikaburn-theme-camp-app/ab-tc-app/actions/workflows/ci.yml/badge.svg)](https://github.com/afrikaburn-theme-camp-app/ab-tc-app/actions/workflows/ci.yml)
+[![CI](https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/actions/workflows/ci.yml/badge.svg)](https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/actions/workflows/ci.yml)
 [![Licence: FSL-1.1-ALv2](https://img.shields.io/badge/licence-FSL--1.1--ALv2-2D7696)](LICENSE)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js)](https://nextjs.org)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
 [![Postgres](https://img.shields.io/badge/Neon-Postgres-00E599?logo=postgresql&logoColor=white)](https://neon.tech)
-[![last commit](https://img.shields.io/github/last-commit/afrikaburn-theme-camp-app/ab-tc-app?color=F4B672)](https://github.com/afrikaburn-theme-camp-app/ab-tc-app/commits)
+[![last commit](https://img.shields.io/github/last-commit/afrikaburn-open-source-contributors/ab-contributors-app?color=F4B672)](https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/commits)
 
 </div>
 
@@ -69,7 +69,7 @@ standing.
 
 ## Quick start
 
-Needs **Node ≥ 22**, **pnpm 10**, and **Docker** for the local database.
+Needs **Node 24**, **pnpm 10**, and **Docker** for the local database.
 
 ```bash
 pnpm install

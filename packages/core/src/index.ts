@@ -183,6 +183,9 @@ export * from "./campmates";
 // stats, self-owned build/strike/arrival/departure, and the CSV export that
 // has no slot for a hard-locked or medical field.
 export * from "./camp-roster";
+// Former members (CDB-036): who may archive/restore whom — archiving revokes
+// camp access, never the lead, co-leads only by the lead.
+export * from "./member-archive";
 // Direct messaging (epic #69): participant-only reads, contactability-gated
 // starts, blocks, reports that copy only selected messages, user-chosen timers.
 export * from "./messaging";
@@ -199,6 +202,9 @@ export * from "./officers";
 export * from "./audience";
 export * from "./questionnaire-activation";
 export * from "./questionnaire-authz";
+// Camp onboarding (epic #54): the preset, new-vs-returning to the camp, the
+// default audience, completion totals, carry-forward (./camp-onboarding)
+export * from "./camp-onboarding";
 export * from "./invite";
 export * from "./invite-view";
 export * from "./god-emails";
@@ -222,3 +228,44 @@ export * from "./security-events";
 export * from "./id-retention";
 // Creative-project parity: WAP, safety documents, carry-forward (epic #52).
 export * from "./project-registration";
+// Camp shifts and rotas (epic #57). PURE — no I/O.
+export * from "./shifts";
+// Work Access Passes (feature-source epic #53): the request window, requests and grants, the
+// pass list and its review, effective dates, flags, the duplicate-holder note,
+// notifications and the CSV export. PURE — no I/O.
+export * from "./work-access-passes";
+// Camp statistics (docs/specifications/10-camp-statistics.md): the stats page's aggregates and a
+// member's participation summary, behind the roster's own predicate. PURE.
+export * from "./camp-stats";
+// Camp money (docs/specifications/11-camp-budget-dues-and-claims.md): budget, dues and claims as RECORDS —
+// the derived books, dues standing, the claim state machine, who may, receipt
+// checks and notices. No money moves (current stance pending Decision 009,
+// proposed). PURE.
+export * from "./camp-budget";
+// Camp layout (docs/specifications/12-camp-layout-editor.md): the edition-scoped palette, who
+// may view and edit, the catalogue check, advisory warnings, the plot
+// summary, carry-forward and snapshot pinning. Geometry is @quagga/geo. PURE.
+export * from "./layout-catalog";
+export * from "./camp-layout";
+// Camp meetings and calendar (docs/specifications/13-camp-meetings-and-calendar.md): who sees and who
+// schedules a meeting, the upcoming/past split, the derived camp calendar,
+// the .ics file and the meeting notices. PURE.
+export * from "./camp-meetings";
+// Camp teams and team chat (docs/specifications/14-camp-teams-and-team-chat.md): who sees and manages a
+// team, joining by join mode, the team chat's read/send/timer/report gates
+// (the direct-message law, extended), the history cut and block hiding. PURE.
+export * from "./camp-teams";
+// Team audiences (docs/specifications/15-team-audiences.md): announcements and meetings
+// addressed to camp teams — who may pick which teams (team leads: only their
+// own), the chip label. PURE.
+export * from "./team-audience";
+// Member records (docs/specifications/16-member-notes-and-duplicate-hints.md): who keeps a camp's private
+// notes about its members, edit/delete rights, and the name-only "possible
+// duplicate" hints with their dismissals. PURE.
+export * from "./member-records";
+
+// Registration safety (docs/specifications/17-registration-power-fire-gas-water.md): the
+// policy links, the water guide, the extinguishers a layout implies, the
+// section 4 gates and their layout suggestions, the gas & fuel record's
+// permissions, carry-forward and fuel depot notices. PURE — no I/O.
+export * from "./registration-safety";

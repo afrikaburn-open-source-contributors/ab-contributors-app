@@ -41,13 +41,35 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Aikido Safe Chain
         run: ./scripts/install-safe-chain.sh --ci
 
       - name: Refuse Aikido's safe-chain-test package
         run: ./scripts/verify-safe-chain.sh
+
+  # SHELL SCRIPTS THAT HOLD PRODUCTION-ADJACENT CREDENTIALS.
+  #
+  # scripts/neon-preview-cleanup.sh can delete branches in the Neon project
+  # whose primary branch is production. turbo never runs it, so without this
+  # job its guards (never primary/protected, exact name match, fail closed)
+  # would be pinned by nothing. scripts/neon-preview-env.sh redeploys Vercel
+  # previews; its redeploy body is pinned here because it failed silently on
+  # every run checked (issue #95). Offline: curl/gh are stubbed, no secrets.
+  scripts-test:
+    name: shell script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: neon-preview-cleanup.sh
+        run: bash scripts/__tests__/neon-preview-cleanup.test.sh
+
+      - name: neon-preview-env.sh
+        run: bash scripts/__tests__/neon-preview-env.test.sh
 
   # WHETHER THE E2E FLEET IS IN SCOPE FOR THIS CHANGE.
   #
@@ -155,7 +177,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       # Aikido Safe Chain — malware + 48h minimum package age on the pnpm shim
@@ -197,7 +219,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -285,7 +307,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -520,6 +542,10 @@ jobs:
             label: "@quagga/types"
             directory: packages/types
             slug: types
+          - workspace: "@quagga/geo"
+            label: "@quagga/geo"
+            directory: packages/geo
+            slug: geo
           # The three apps measure `lib/` only — the label carries that, because
           # the comment is read out of context and "@quagga/web 87%" would
           # otherwise be read as the whole app.
@@ -581,7 +607,7 @@ jobs:
         if: steps.scope.outputs.in-scope == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -673,7 +699,7 @@ jobs:
           && github.event.pull_request.head.repo.full_name == github.repository
           && steps.scope.outputs.in-scope == 'true'
         continue-on-error: true
-        uses: davelosert/vitest-coverage-report-action@8f86cfb56ed6d5613ea8cdc5259f207fbfd51ece # v2.13.1
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
         with:
           name: ${{ matrix.label }}
           working-directory: ${{ matrix.directory }}
@@ -684,7 +710,7 @@ jobs:
   ci-pass:
     name: CI pass
     if: always()
-    needs: [scope, commitlint, safe-chain, ci, e2e, coverage]
+    needs: [scope, commitlint, safe-chain, scripts-test, ci, e2e, coverage]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job passed
@@ -692,6 +718,7 @@ jobs:
           echo "change scope       : e2e=${{ needs.scope.outputs.e2e }} (job ${{ needs.scope.result }})"
           echo "commit conventions : ${{ needs.commitlint.result }}"
           echo "safe-chain canary  : ${{ needs.safe-chain.result }}"
+          echo "shell script tests : ${{ needs.scripts-test.result }}"
           echo "lint/typecheck/... : ${{ needs.ci.result }}"
           echo "e2e (all shards)   : ${{ needs.e2e.result }}"
           echo "coverage floors    : ${{ needs.coverage.result }}"
@@ -705,6 +732,7 @@ jobs:
           for job in \
             "scope:${{ needs.scope.result }}" \
             "safe-chain:${{ needs.safe-chain.result }}" \
+            "scripts-test:${{ needs.scripts-test.result }}" \
             "ci:${{ needs.ci.result }}" \
             "coverage:${{ needs.coverage.result }}"
           do

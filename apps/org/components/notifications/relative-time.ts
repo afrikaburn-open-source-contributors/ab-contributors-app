@@ -38,4 +38,19 @@ export const NOTIFICATION_SOURCE_LABELS: Record<NotificationKind, string> = {
   supplier: "Suppliers",
   security: "Security",
   bulletin: "Bulletins",
+  // Never written to an org inbox (camp shifts are a participant-app
+  // feature); present because the map is exhaustive over the kind.
+  shift: "Shifts",
+  // Never written to an org inbox either (pass notices go to project leads
+  // and pass holders in the participant app).
+  wap: "Work Access Passes",
+  // Never written to an org inbox either (camp money notices go to camp
+  // members and the camp's money people in the participant app).
+  money: "Camp money",
+  // Never written to an org inbox either (meeting notices go to the camp
+  // members a meeting is for, in the participant app).
+  meeting: "Camp meetings",
+  // Never written to an org inbox either ("You were added to {team}" goes to
+  // the camp member a lead added, in the participant app).
+  team: "Camp teams",
 };
