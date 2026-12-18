@@ -279,3 +279,12 @@ unnoticed until the suite was first executed.
 - **Create-camp soft-warns on a near-duplicate name** and needs a second,
   confirming submit. `uniqueCampName` varies a suffix rather than the stem, so
   once the database holds a few camps a near-match is close to certain.
+- **`getByText(...).first()` can be a `display:none` copy at 360px.**
+  ResponsiveDataTable keeps the md+ `<table>` in the DOM beside the mobile
+  cards, and the supplier header badge is `hidden sm:block`, so `.first()`
+  passes on desktop and fails on `mobile-360`. Add `.filter({ visible: true })`
+  before `.first()` on positive checks (absence checks with `toHaveCount(0)`
+  should still count every copy).
+- **The `/standing` legend names every band on every supplier's page**, so an
+  unscoped `/^watch$/` passes in good standing too. Read the supplier's own
+  verdict through `standingVerdict()` (`specs/supplier/support.ts`).
