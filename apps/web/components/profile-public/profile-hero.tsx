@@ -54,7 +54,9 @@ export function ProfileHero({
             </span>
           )}
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {/* `wrap-anywhere`: a username is up to 20 chars of [a-z0-9_] with
+                no break opportunity, wider than the card at 360px (#50). */}
+            <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">
               {displayName}
             </h1>
             {(homeCity || burnsLabel) && (

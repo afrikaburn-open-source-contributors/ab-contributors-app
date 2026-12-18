@@ -189,3 +189,336 @@ describe("self-consistency across every exported table", () => {
     expect(dangling).toEqual([]);
   });
 });
+
+describe("work access passes (migration 0036)", () => {
+  type IndexConfig = {
+    name: string;
+    unique: boolean;
+    columns: { name: string }[];
+    where?: SQL;
+  };
+  const indexes = (table: string): IndexConfig[] =>
+    (byName.get(table)?.indexes ?? []).map(
+      (index) => (index as unknown as { config: IndexConfig }).config,
+    );
+
+  it("allows at most ONE pending request per registration", () => {
+    // The store asks "is there a pending request?" and inserts; two tabs
+    // racing that check must collide here, not both succeed. The predicate is
+    // the whole point — without it a project could only ever ask once.
+    const pending = indexes("wap_requests").find(
+      (i) => i.name === "wap_requests_one_pending_idx",
+    );
+    expect(pending?.unique).toBe(true);
+    expect(pending?.columns.map((c) => c.name)).toEqual(["registration_id"]);
+    expect(predicateText(pending?.where)).toBe("status = 'pending'");
+  });
+
+  it("holds one pass per person per registration", () => {
+    const uniq = indexes("wap_allocations").find(
+      (i) => i.name === "wap_allocations_registration_membership_idx",
+    );
+    expect(uniq?.unique).toBe(true);
+    expect(uniq?.columns.map((c) => c.name)).toEqual([
+      "registration_id",
+      "membership_id",
+    ]);
+  });
+
+  it("caps grants at the ask and ties `granted` to the status", () => {
+    const checks = (byName.get("wap_requests")?.checks ?? []).map(
+      (c) => c.name,
+    );
+    expect(checks.sort()).toEqual([
+      "wap_requests_granted_iff_status",
+      "wap_requests_granted_within_ask",
+      "wap_requests_requested_positive",
+    ]);
+  });
+
+  it("cascades a pass with its membership and its registration", () => {
+    // Leaving a camp takes the pass with it; an approved list then reads
+    // "1 removed since approval" from the snapshot, never a dangling row.
+    const fks = byName.get("wap_allocations")?.foreignKeys ?? [];
+    const onDelete = Object.fromEntries(
+      fks.map((fk) => [
+        getTableConfig(fk.reference().foreignTable).name +
+          "." +
+          fk.reference().foreignColumns[0]!.name,
+        fk.onDelete,
+      ]),
+    );
+    expect(onDelete["memberships.id"]).toBe("cascade");
+    expect(onDelete["registrations.id"]).toBe("cascade");
+    expect(onDelete["users.id"]).toBe("set null");
+  });
+
+  it("mirrors the status vocabularies in @quagga/types", async () => {
+    const types = await import("@quagga/types");
+    expect(schema.wapListStatusEnum.enumValues).toEqual(
+      types.WapListStatus.options,
+    );
+    expect(schema.wapRequestStatusEnum.enumValues).toEqual(
+      types.WapRequestStatus.options,
+    );
+    expect(schema.notificationKindEnum.enumValues).toEqual(
+      types.NotificationKind.options,
+    );
+  });
+});
+
+describe("camp money (migration 0037)", () => {
+  const MONEY_TABLES = [
+    "camp_budgets",
+    "budget_categories",
+    "budget_entries",
+    "member_dues",
+    "dues_payments",
+    "camp_claims",
+  ] as const;
+
+  const fkMap = (table: string) =>
+    (byName.get(table)?.foreignKeys ?? []).map((fk) => ({
+      column: fk.reference().columns[0]!.name,
+      target: getTableConfig(fk.reference().foreignTable).name,
+      onDelete: fk.onDelete,
+    }));
+
+  it("exists", () => {
+    for (const table of MONEY_TABLES) expect(byName.has(table)).toBe(true);
+  });
+
+  it("never hangs the books off a membership, and never cascades a person away", () => {
+    // `leaveCamp` deletes the membership row; a money row keyed by it would
+    // vanish with it, and the books must add up (spec: "former members keep
+    // their dues, payments and claims"). People are users, SET NULL.
+    for (const table of MONEY_TABLES) {
+      for (const fk of fkMap(table)) {
+        expect(fk.target).not.toBe("memberships");
+        if (fk.target === "users") {
+          expect(`${table}.${fk.column}:${fk.onDelete}`).toBe(
+            `${table}.${fk.column}:set null`,
+          );
+        }
+      }
+    }
+  });
+
+  it("lets a camp's deletion cascade through its categories (NO ACTION, not RESTRICT)", () => {
+    for (const table of ["budget_entries", "camp_claims"]) {
+      const fk = fkMap(table).find((f) => f.target === "budget_categories");
+      expect(fk?.onDelete).toBe("no action");
+    }
+  });
+
+  it("pins the amount and claim CHECKs", () => {
+    const checks = (table: string) =>
+      (byName.get(table)?.checks ?? []).map((c) => c.name).sort();
+    expect(checks("camp_claims")).toEqual([
+      "camp_claims_amount_positive",
+      "camp_claims_approved_has_category",
+      "camp_claims_decided_iff_not_submitted",
+      "camp_claims_not_decided_by_self",
+      "camp_claims_not_repaid_by_self",
+      "camp_claims_receipt_paired",
+      "camp_claims_repaid_on_iff_repaid",
+    ]);
+    expect(checks("dues_payments")).toEqual(["dues_payments_amount_positive"]);
+    expect(checks("budget_entries")).toEqual([
+      "budget_entries_amount_positive",
+      "budget_entries_receipt_paired",
+    ]);
+    expect(checks("member_dues")).toEqual(["member_dues_amount_non_negative"]);
+  });
+
+  it("mirrors the money vocabularies in @quagga/types", async () => {
+    const types = await import("@quagga/types");
+    expect(schema.campBudgetStatusEnum.enumValues).toEqual(
+      types.CampBudgetStatus.options,
+    );
+    expect(schema.budgetCategoryKindEnum.enumValues).toEqual(
+      types.BudgetCategoryKind.options,
+    );
+    expect(schema.budgetEntryStatusEnum.enumValues).toEqual(
+      types.BudgetEntryStatus.options,
+    );
+    expect(schema.campClaimStatusEnum.enumValues).toEqual(
+      types.CampClaimStatus.options,
+    );
+  });
+});
+
+describe("camp layouts (migration 0038)", () => {
+  const fkMap = (table: string) =>
+    (byName.get(table)?.foreignKeys ?? []).map((fk) => ({
+      column: fk.reference().columns[0]!.name,
+      target: getTableConfig(fk.reference().foreignTable).name,
+      onDelete: fk.onDelete,
+    }));
+
+  it("is owned by the registration — one layout per registration", () => {
+    const owner = fkMap("camp_layouts").find(
+      (f) => f.column === "registration_id",
+    );
+    expect(owner).toEqual({
+      column: "registration_id",
+      target: "registrations",
+      onDelete: "cascade",
+    });
+    const unique = byName
+      .get("camp_layouts")
+      ?.indexes.find((i) => i.config.name === "camp_layouts_registration_idx");
+    expect(unique?.config.unique).toBe(true);
+    expect(unique?.config.columns.map((c) => (c as Column).name)).toEqual([
+      "registration_id",
+    ]);
+  });
+
+  it("keeps snapshots append-only: never unique on version, so a resubmit adds a row", () => {
+    for (const i of byName.get("camp_layout_snapshots")?.indexes ?? []) {
+      expect(i.config.unique).toBe(false);
+    }
+  });
+
+  it("never cascades a person away, and never hangs off a membership", () => {
+    for (const table of ["camp_layouts", "camp_layout_snapshots"]) {
+      for (const fk of fkMap(table)) {
+        expect(fk.target).not.toBe("memberships");
+        if (fk.target === "users") {
+          expect(`${table}.${fk.column}:${fk.onDelete}`).toBe(
+            `${table}.${fk.column}:set null`,
+          );
+        }
+      }
+    }
+  });
+
+  it("pins the version CHECKs", () => {
+    const checks = (table: string) =>
+      (byName.get(table)?.checks ?? []).map((c) => c.name).sort();
+    expect(checks("camp_layouts")).toEqual(["camp_layouts_version_positive"]);
+    expect(checks("camp_layout_snapshots")).toEqual([
+      "camp_layout_snapshots_version_positive",
+    ]);
+  });
+});
+
+describe("camp meetings (migration 0039)", () => {
+  const fkMap = (table: string) =>
+    (byName.get(table)?.foreignKeys ?? []).map((fk) => ({
+      column: fk.reference().columns[0]!.name,
+      target: getTableConfig(fk.reference().foreignTable).name,
+      onDelete: fk.onDelete,
+    }));
+
+  it("belongs to the camp and the edition, and goes with either", () => {
+    const fks = fkMap("camp_meetings");
+    expect(fks.find((f) => f.column === "group_id")).toEqual({
+      column: "group_id",
+      target: "groups",
+      onDelete: "cascade",
+    });
+    expect(fks.find((f) => f.column === "edition_id")).toEqual({
+      column: "edition_id",
+      target: "editions",
+      onDelete: "cascade",
+    });
+  });
+
+  it("never cascades a meeting away with a person, and never hangs off a membership", () => {
+    for (const fk of fkMap("camp_meetings")) {
+      expect(fk.target).not.toBe("memberships");
+      if (fk.target === "users") {
+        expect(`camp_meetings.${fk.column}:${fk.onDelete}`).toBe(
+          `camp_meetings.${fk.column}:set null`,
+        );
+      }
+    }
+    // "Who came" is keyed by user, so archiving a member keeps the record;
+    // erasure removes the rows explicitly (apps/web/lib/account-sanitize.ts).
+    for (const fk of fkMap("camp_meeting_attendees")) {
+      expect(fk.target).not.toBe("memberships");
+    }
+  });
+
+  it("pins the CHECKs: time in the day, a real length, https links, its own camp", () => {
+    const checks = (byName.get("camp_meetings")?.checks ?? [])
+      .map((c) => c.name)
+      .sort();
+    expect(checks).toEqual([
+      "camp_meetings_audience_is_this_camp",
+      "camp_meetings_cancelled_by_needs_cancelled_at",
+      "camp_meetings_duration_bounds",
+      "camp_meetings_start_minute_in_day",
+      "camp_meetings_version_positive",
+      "camp_meetings_video_link_https",
+    ]);
+    const https = byName
+      .get("camp_meetings")
+      ?.checks.find((c) => c.name === "camp_meetings_video_link_https");
+    expect(predicateText(https?.value)).toContain("like 'https://%'");
+  });
+
+  it("ticks one person once per meeting", () => {
+    const pk = byName.get("camp_meeting_attendees")?.primaryKeys[0];
+    expect(pk?.columns.map((c) => c.name)).toEqual(["meeting_id", "user_id"]);
+  });
+});
+
+describe("member records (migration 0042)", () => {
+  const fkMap = (table: string) =>
+    (byName.get(table)?.foreignKeys ?? []).map((fk) => ({
+      column: fk.reference().columns[0]!.name,
+      target: getTableConfig(fk.reference().foreignTable).name,
+      onDelete: fk.onDelete,
+    }));
+  const checks = (table: string) =>
+    (byName.get(table)?.checks ?? []).map((c) => c.name).sort();
+
+  it("keys notes by camp and person, never by membership, so archive keeps them", () => {
+    const fks = fkMap("member_notes");
+    expect(fks.map((f) => f.target)).not.toContain("memberships");
+    expect(fks.find((f) => f.column === "group_id")?.onDelete).toBe("cascade");
+    expect(fks.find((f) => f.column === "subject_user_id")?.onDelete).toBe(
+      "cascade",
+    );
+    // An author leaving never takes the camp's note about someone else.
+    expect(fks.find((f) => f.column === "author_user_id")?.onDelete).toBe(
+      "set null",
+    );
+  });
+
+  // The body is AES-256-GCM ciphertext (encrypted like medical notes), so the
+  // 2 000-character cap lives in Zod and the column bounds the CIPHERTEXT a
+  // 2 000-character note can produce. A plaintext cap here would refuse every
+  // long note once encrypted.
+  it("bounds the encrypted body and refuses an empty one", async () => {
+    expect(checks("member_notes")).toEqual([
+      "member_notes_body_ciphertext_length",
+    ]);
+    const check = byName
+      .get("member_notes")
+      ?.checks.find((c) => c.name === "member_notes_body_ciphertext_length");
+    expect(predicateText(check?.value)).toContain("between 1 and 8040");
+    // The bound holds the worst case: 2 000 three-byte characters, encrypted.
+    process.env.PGCRYPTO_KEY ??= "schema-invariants-test-key";
+    const { encrypt } = await import("../crypto");
+    expect(encrypt("\u20ac".repeat(2000)).length).toBeLessThanOrEqual(8040);
+  });
+
+  it("stores one dismissal per ordered pair per camp", () => {
+    const pk = byName.get("member_duplicate_dismissals")?.primaryKeys[0];
+    expect(pk?.columns.map((c) => c.name)).toEqual([
+      "group_id",
+      "user_a_id",
+      "user_b_id",
+    ]);
+    expect(checks("member_duplicate_dismissals")).toEqual([
+      "member_duplicate_dismissals_ordered_pair",
+    ]);
+    const check = byName
+      .get("member_duplicate_dismissals")
+      ?.checks.find((c) => c.name === "member_duplicate_dismissals_ordered_pair");
+    expect(predicateText(check?.value)).toBe("user_a_id < user_b_id");
+  });
+});

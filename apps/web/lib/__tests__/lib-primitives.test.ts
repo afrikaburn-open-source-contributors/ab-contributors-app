@@ -478,7 +478,7 @@ describe("completeInviteJoin", () => {
       ],
       /* redeemInvite: the invite row */ [inviteRow],
       /* getViewerRole: not a member yet */ [],
-      /* isFormerMember: never archived here */ [],
+      /* formerMembershipRole: never archived here */ [],
       /* groupNameAndSlug */ [{ name: "Mad Hatters", slug: "mad-hatters" }],
       /* the atomic claim … returning */ [{ id: "inv-1" }],
       /* nextMemberRefCode */ [{ refCode: "MAH-M001" }],

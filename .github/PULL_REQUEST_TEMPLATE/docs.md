@@ -1,7 +1,7 @@
 <!--
 TITLE: Conventional Commits with a workspace scope — see CONTRIBUTING.md.
     type(scope): imperative subject, lowercase, no full stop, <=72 chars
-Scopes: web · org · suppliers · core · db · ui · auth · types · e2e · repo
+Scopes: web · org · suppliers · core · db · ui · auth · types · geo · e2e · repo
 Template: docs — specs / process, no runtime behaviour.
 Prove: either change the product north star (Modifies) or document against it.
 Requirements: Modifies (default for Requirements / decisions / meeting notes) OR Implements OR Exempt —

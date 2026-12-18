@@ -30,6 +30,8 @@ import type {
   RegistrationStatus,
 } from "@quagga/types";
 import { activeMembership, formerMembership } from "@quagga/db";
+import { removeFromCampTeams } from "./camp-teams-store";
+import { removeMemberRecordsForCamp } from "./member-records-store";
 import { db, schema, withTransaction, type Tx } from "./db";
 
 /** One category chip on a directory card (org-defined per-edition taxonomy). */
@@ -1032,32 +1034,61 @@ export async function leaveCamp(
       };
     }
   }
-  // Active rows only: an archive that lands between the role read above and
-  // this delete has made them a FORMER member, and that row and its history
-  // are the camp's to keep (CDB-036). Leaving then deletes nothing.
-  await db()
-    .delete(schema.memberships)
-    .where(
-      and(
-        eq(schema.memberships.userId, userId),
-        eq(schema.memberships.groupId, groupId),
-        activeMembership(),
-      ),
-    );
+  await withTransaction(async (tx) => {
+    // The membership goes FIRST. Every team write locks the person's
+    // membership FOR SHARE before inserting a seat and a chat row
+    // (camp-teams-store.ts): deleting it first either waits for such a write
+    // to commit — and the team cleanup below, a later statement, then sees and
+    // deletes its rows — or makes the write find no membership and refuse.
+    // The other way round, a racing join/add committed its rows after the
+    // cleanup had looked, leaving an orphan seat that came back on rejoin.
+    //
+    // Active rows only: an archive that lands between the role read above and
+    // this delete has made them a FORMER member, and that row and its history
+    // are the camp's to keep (CDB-036). Leaving then deletes nothing, and the
+    // cleanup below is skipped: the archive already took them off every team,
+    // and an archived member's notes are kept (Spec 16).
+    const removed = await tx
+      .delete(schema.memberships)
+      .where(
+        and(
+          eq(schema.memberships.userId, userId),
+          eq(schema.memberships.groupId, groupId),
+          activeMembership(),
+        ),
+      )
+      .returning({ id: schema.memberships.id });
+    if (removed.length === 0) return;
+    // Off every team of this camp and out of their chats, in the same
+    // transaction (docs/specifications/14-camp-teams-and-team-chat.md): team rows are keyed by user, so
+    // the membership's delete does not cascade to them.
+    await removeFromCampTeams(tx, { userId, groupId });
+    // The camp's private notes about them and any "not the same person"
+    // dismissal naming them go too (docs/specifications/16-member-notes-and-duplicate-hints.md). Keyed by
+    // user, so the membership's delete does not cascade to them; after it,
+    // so a note write racing this one waits on the membership lock and then
+    // finds nobody, or committed first and is deleted here. Only when the
+    // delete above removed their ACTIVE row: an archive that won the race
+    // keeps the camp's notes about a former member.
+    await removeMemberRecordsForCamp(tx, { userId, groupId });
+  });
   return { ok: true };
 }
 
 /**
- * Is `userId` a FORMER member of `groupId`? Read before an invite is redeemed
- * so the restore it performs (groups-store `ensureMembershipWithRefCode`)
- * gets its own audit row.
+ * The structural role `userId` held when archived from `groupId`, or null when
+ * they are not a FORMER member of it. Read before an invite is redeemed: the
+ * restore that invite would perform (groups-store
+ * `ensureMembershipWithRefCode`) must pass @quagga/core `canRestoreMember`
+ * with the invite's creator as the actor, and that rule depends on the role
+ * the person held (only the lead may restore a former co-lead).
  */
-export async function isFormerMember(
+export async function formerMembershipRole(
   userId: string,
   groupId: string,
-): Promise<boolean> {
+): Promise<MembershipRole | null> {
   const [row] = await db()
-    .select({ id: schema.memberships.id })
+    .select({ role: schema.memberships.role })
     .from(schema.memberships)
     .where(
       and(
@@ -1067,7 +1098,7 @@ export async function isFormerMember(
       ),
     )
     .limit(1);
-  return Boolean(row);
+  return row?.role ?? null;
 }
 
 /** Groups the user is a member of (for the nav / home). */
