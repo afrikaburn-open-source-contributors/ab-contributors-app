@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { schema } from "@quagga/db";
 import { boundStrings, dbMock, uniqueViolation } from "@/test/db-mock";
 
@@ -638,6 +640,51 @@ describe("leaveCamp — the no-lockout backstop on the way out", () => {
 
     expect(await leaveCamp(VIEWER, MAD_HATTERS)).toEqual({ ok: true });
   });
+});
+
+describe("leaveCamp — an archive that lands mid-leave deletes nothing (#42)", () => {
+  // THE RACE. leaveCamp reads the viewer's role, then deletes their row. A
+  // lead can archive the viewer between those two statements; the row is then
+  // a FORMER membership, and it and its history are the camp's to keep
+  // (CDB-036). The only thing standing between that row and the delete is the
+  // delete's own `activeMembership()` filter, so this pins it on the statement
+  // Postgres would receive, rendered by drizzle's real Postgres dialect. The
+  // mock cannot run the two statements concurrently; what it can show is that
+  // the delete, whenever it lands, matches no archived row.
+  //
+  // Checked by removing `activeMembership()` from the delete in
+  // groups-store.ts: both cases below go red.
+  const dialect = new PgDialect();
+
+  it.each([
+    // Member: the role read, then the delete.
+    ["an ordinary member", [[{ role: "member" }], []]],
+    // Last lead: the role read, the count of others, then the delete.
+    ["the last lead", [[{ role: "lead" }], [{ count: 0 }], []]],
+  ] as const)(
+    "%s: the delete matches only an active row for this user and camp",
+    async (_who, answers) => {
+      // The role read answers from BEFORE the archive (still a member).
+      dbMock.queue(...answers);
+
+      expect(await leaveCamp(VIEWER, MAD_HATTERS)).toEqual({ ok: true });
+
+      const del = dbMock.onlyQuery("delete");
+      expect(del.arg("delete")).toBe(schema.memberships);
+      const { sql, params } = dialect.sqlToQuery(del.arg("where") as SQL);
+      expect(sql).toContain('"memberships"."archived_at" is null');
+      const bound = (column: string) => {
+        const m = sql.match(
+          new RegExp(`"memberships"\\."${column}" = \\$(\\d+)`),
+        );
+        return m ? params[Number(m[1]) - 1] : undefined;
+      };
+      expect(bound("user_id")).toBe(VIEWER);
+      expect(bound("group_id")).toBe(MAD_HATTERS);
+      // ANDed, not ORed: an `or(...)` around the filter would void it.
+      expect(sql).not.toMatch(/ or /i);
+    },
+  );
 });
 
 describe("getViewerRole / listMyCamps", () => {
