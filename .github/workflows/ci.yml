@@ -41,7 +41,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Aikido Safe Chain
         run: ./scripts/install-safe-chain.sh --ci
@@ -54,7 +54,9 @@ jobs:
   # scripts/neon-preview-cleanup.sh can delete branches in the Neon project
   # whose primary branch is production. turbo never runs it, so without this
   # job its guards (never primary/protected, exact name match, fail closed)
-  # would be pinned by nothing. Offline: curl/gh are stubbed, no secrets.
+  # would be pinned by nothing. scripts/neon-preview-env.sh redeploys Vercel
+  # previews; its redeploy body is pinned here because it failed silently on
+  # every run checked (issue #95). Offline: curl/gh are stubbed, no secrets.
   scripts-test:
     name: shell script tests
     runs-on: ubuntu-latest
@@ -65,6 +67,9 @@ jobs:
 
       - name: neon-preview-cleanup.sh
         run: bash scripts/__tests__/neon-preview-cleanup.test.sh
+
+      - name: neon-preview-env.sh
+        run: bash scripts/__tests__/neon-preview-env.test.sh
 
   # WHETHER THE E2E FLEET IS IN SCOPE FOR THIS CHANGE.
   #
@@ -172,7 +177,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       # Aikido Safe Chain — malware + 48h minimum package age on the pnpm shim
@@ -214,7 +219,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -302,7 +307,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain
@@ -537,6 +542,10 @@ jobs:
             label: "@quagga/types"
             directory: packages/types
             slug: types
+          - workspace: "@quagga/geo"
+            label: "@quagga/geo"
+            directory: packages/geo
+            slug: geo
           # The three apps measure `lib/` only — the label carries that, because
           # the comment is read out of context and "@quagga/web 87%" would
           # otherwise be read as the whole app.
@@ -598,7 +607,7 @@ jobs:
         if: steps.scope.outputs.in-scope == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install Aikido Safe Chain

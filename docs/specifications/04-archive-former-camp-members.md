@@ -107,10 +107,11 @@ These are review notes; they do **not** change Behaviour above.
   archived by sending a member invite (`invites-store.ts`); the person comes
   back only as a plain `member`. Behaviour above allows this; decide whether
   to refuse it.
-- **Gap (race):** camp questionnaire targets are worked out outside the
-  archive transaction (`questionnaire-store.ts`), so an archive landing in
-  between can leave a former member gated on a form they cannot fill;
-  `listRequiredActions` should also require active membership.
+- **Resolved (race, #69):** camp questionnaire targets are worked out outside
+  the archive transaction (`questionnaire-store.ts`), so an archive landing in
+  between can still leave a former member holding a pending camp row. It can
+  no longer gate them: `listRequiredActions` now treats a camp-authored row as
+  blocking only while the person is an active member of that camp.
 - **Gap (leave after archive):** `leaveCamp` counts only active members, so a
   lead can archive everyone and then leave, leaving no lead and no way to
   restore anyone.

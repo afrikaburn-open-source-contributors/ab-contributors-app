@@ -1,7 +1,7 @@
 import "server-only";
 
 // Server-side profile keypair generation (build-spec §apps/web `/onboarding`,
-// §Schema `profile_keys`). Uses WebCrypto ECDSA P-256 (Node 22's global
+// §Schema `profile_keys`). Uses WebCrypto ECDSA P-256 (Node's global
 // `crypto.subtle`). Generated once at onboarding; used for nothing yet except
 // future QR attestations. The public key is plaintext and its fingerprint is
 // shown on the profile.

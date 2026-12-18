@@ -21,7 +21,13 @@
 #   NEON_ROLE                              default: first login role on branch
 #   DRY_RUN=1                              print actions only
 #   SKIP_REDEPLOY=1                        do not trigger Vercel redeploys
+#   FORCE_REDEPLOY=1                       redeploy even when the env did not change
+#   HEAD_SHA                               redeploy only this commit's preview
 #
+# Redeploys happen only when the env just changed: the Neon branch was created
+# by this run, or a Preview env row for this git branch was missing. Otherwise
+# the existing previews already have the database, and a redeploy on every push
+# would only add up to three extra builds.
 # Safe to re-run: branch create is idempotent; env rows for this git branch
 # are replaced; redeploy is best-effort.
 set -euo pipefail
@@ -43,6 +49,11 @@ need HEAD_REF
 
 DRY_RUN="${DRY_RUN:-0}"
 SKIP_REDEPLOY="${SKIP_REDEPLOY:-0}"
+FORCE_REDEPLOY="${FORCE_REDEPLOY:-0}"
+HEAD_SHA="${HEAD_SHA:-}"
+# Set below; together they decide whether the previews need a redeploy.
+branch_created=0
+env_was_missing=0
 BRANCH_NAME="preview/${HEAD_REF}"
 
 neon_api="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}"
@@ -117,6 +128,7 @@ if [ -z "$branch_id" ] || [ "$branch_id" = "null" ]; then
       '{branch:{name:$name,parent_id:$parent},endpoints:[{type:"read_write"}]}')"
     create_resp="$(neon_post "/branches" "$create_body")"
     branch_id="$(printf '%s' "$create_resp" | jq -r '.branch.id // empty')"
+    [ -n "$branch_id" ] && branch_created=1
     if [ -z "$branch_id" ]; then
       # Race: another runner created it — re-list.
       branches_json="$(neon_get "/branches?limit=10000")"
@@ -316,7 +328,9 @@ upsert_env() {
     | .id
   ')"
 
-  if [ -n "$existing_ids" ]; then
+  if [ -z "$existing_ids" ]; then
+    env_was_missing=1
+  else
     while IFS= read -r eid; do
       [ -z "$eid" ] && continue
       echo "  deleting existing ${key} id=${eid}"
@@ -356,11 +370,18 @@ if [ "$SKIP_REDEPLOY" = "1" ]; then
   exit 0
 fi
 
+if [ "$branch_created" = "0" ] && [ "$env_was_missing" = "0" ] && [ "$FORCE_REDEPLOY" != "1" ]; then
+  echo "Neon branch and Preview env already existed — previews have the database; not redeploying"
+  exit 0
+fi
+
 redeploy_project() {
   local project_id="$1"
   local deps=""
+  local dep=""
   local dep_url=""
   local dep_id=""
+  local dep_name=""
   local resp=""
   local new_id=""
 
@@ -368,32 +389,32 @@ redeploy_project() {
     "${vercel_api}/v6/deployments?projectId=${project_id}&limit=30&teamId=${VERCEL_ORG_ID}" || true)"
 
   if ! printf '%s' "$deps" | jq -e '.deployments' >/dev/null 2>&1; then
-    echo "  warning: could not list deployments for ${project_id}; skip redeploy"
+    echo "::warning::could not list deployments for ${project_id}; skip redeploy (next push will pick up env)"
     printf '%s\n' "$deps" | head -c 300
     echo
     return 0
   fi
 
-  # meta keys vary by git provider / Vercel version.
-  dep_url="$(printf '%s' "$deps" | jq -r --arg ref "$HEAD_REF" '
+  # meta keys vary by git provider / Vercel version. With HEAD_SHA, only this
+  # commit's preview counts: if Vercel has not listed it yet, the newest one is
+  # the PREVIOUS commit's, and redeploying that could finish after this
+  # commit's build and point the branch alias back at old code. A build that
+  # is not listed yet starts after the env was written, so it needs no redeploy.
+  dep="$(printf '%s' "$deps" | jq -c --arg ref "$HEAD_REF" --arg sha "$HEAD_SHA" '
     [.deployments[]?
       | select(
           (.meta.gitBranch // .meta.githubCommitRef // .meta.gitlabBranch // "") == $ref
         )
       | select((.target // "") != "production")
-    ][0].url // empty
+      | select($sha == "" or (.meta.githubCommitSha // .meta.gitlabCommitSha // "") == $sha)
+    ][0] // empty
   ' || true)"
-  dep_id="$(printf '%s' "$deps" | jq -r --arg ref "$HEAD_REF" '
-    [.deployments[]?
-      | select(
-          (.meta.gitBranch // .meta.githubCommitRef // .meta.gitlabBranch // "") == $ref
-        )
-      | select((.target // "") != "production")
-    ][0].uid // empty
-  ' || true)"
+  dep_url="$(printf '%s' "$dep" | jq -r '.url // empty' 2>/dev/null || true)"
+  dep_id="$(printf '%s' "$dep" | jq -r '.uid // empty' 2>/dev/null || true)"
+  dep_name="$(printf '%s' "$dep" | jq -r '.name // empty' 2>/dev/null || true)"
 
   if [ -z "${dep_url}" ] && [ -z "${dep_id}" ]; then
-    echo "  no existing preview deployment for ${HEAD_REF} on ${project_id} — skip redeploy"
+    echo "  no existing preview deployment for ${HEAD_REF}${HEAD_SHA:+ at ${HEAD_SHA}} on ${project_id} — skip redeploy"
     return 0
   fi
   echo "  redeploying ${dep_id:-unknown} (${dep_url:+https://${dep_url}}) on ${project_id}"
@@ -406,17 +427,31 @@ redeploy_project() {
     echo "  warning: vercel redeploy CLI failed; trying API"
   fi
 
+  # A failed redeploy leaves the branch's current preview built WITHOUT the
+  # env just written, while the job stays green. Annotate (::warning::) so it
+  # shows on the run page instead of only deep in the log.
   if [ -z "${dep_id}" ]; then
-    echo "  warning: no deployment id to redeploy; next push will pick up env"
+    echo "::warning::no deployment id to redeploy on ${project_id}; next push will pick up env"
+    return 0
+  fi
+
+  # POST /v13/deployments REQUIRES `name` (the project name), even when
+  # `deploymentId` names the deployment to redeploy: without it Vercel answers
+  # 400 "missing required property `name`". That is what every CI redeploy did
+  # until issue #95. Use the deployment's own name. `target` is left out on
+  # purpose: omitted means preview, and these are never production (filtered
+  # above).
+  if [ -z "${dep_name}" ]; then
+    echo "::warning::deployment ${dep_id} on ${project_id} has no name to redeploy with; next push will pick up env"
     return 0
   fi
 
   resp="$(curl -sS "${curl_opts[@]}" "${auth_vercel[@]}" -X POST \
-    -d "$(jq -n --arg id "$dep_id" '{deploymentId:$id}')" \
+    -d "$(jq -n --arg id "$dep_id" --arg name "$dep_name" '{deploymentId:$id, name:$name}')" \
     "${vercel_api}/v13/deployments?teamId=${VERCEL_ORG_ID}&forceNew=1" || true)"
-  new_id="$(printf '%s' "$resp" | jq -r '.id // .uid // empty' || true)"
+  new_id="$(printf '%s' "$resp" | jq -r '.id // .uid // empty' 2>/dev/null || true)"
   if [ -z "${new_id}" ]; then
-    echo "  warning: redeploy response did not include id (next push will pick up env)"
+    echo "::warning::redeploy failed on ${project_id}; next push will pick up env"
     printf '%s\n' "$resp" | head -c 400
     echo
   else
