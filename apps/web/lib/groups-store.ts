@@ -31,6 +31,7 @@ import type {
 } from "@quagga/types";
 import { activeMembership, formerMembership } from "@quagga/db";
 import { removeFromCampTeams } from "./camp-teams-store";
+import { removeMemberRecordsForCamp } from "./member-records-store";
 import { db, schema, withTransaction, type Tx } from "./db";
 
 /** One category chip on a directory card (org-defined per-edition taxonomy). */
@@ -1045,8 +1046,9 @@ export async function leaveCamp(
     // Active rows only: an archive that lands between the role read above and
     // this delete has made them a FORMER member, and that row and its history
     // are the camp's to keep (CDB-036). Leaving then deletes nothing, and the
-    // team cleanup below is a no-op: the archive already took them off.
-    await tx
+    // cleanup below is skipped: the archive already took them off every team,
+    // and an archived member's notes are kept (Spec 16).
+    const removed = await tx
       .delete(schema.memberships)
       .where(
         and(
@@ -1054,11 +1056,21 @@ export async function leaveCamp(
           eq(schema.memberships.groupId, groupId),
           activeMembership(),
         ),
-      );
+      )
+      .returning({ id: schema.memberships.id });
+    if (removed.length === 0) return;
     // Off every team of this camp and out of their chats, in the same
     // transaction (docs/specifications/14-camp-teams-and-team-chat.md): team rows are keyed by user, so
     // the membership's delete does not cascade to them.
     await removeFromCampTeams(tx, { userId, groupId });
+    // The camp's private notes about them and any "not the same person"
+    // dismissal naming them go too (docs/specifications/16-member-notes-and-duplicate-hints.md). Keyed by
+    // user, so the membership's delete does not cascade to them; after it,
+    // so a note write racing this one waits on the membership lock and then
+    // finds nobody, or committed first and is deleted here. Only when the
+    // delete above removed their ACTIVE row: an archive that won the race
+    // keeps the camp's notes about a former member.
+    await removeMemberRecordsForCamp(tx, { userId, groupId });
   });
   return { ok: true };
 }

@@ -47,6 +47,16 @@ audiences. A member can hold multiple custom roles.
   optional `may_block` flag), `assign_roles`, `manage_roles`,
   `manage_members`. No camp privilege ever overrides a burner's own privacy
   flags or the hard-locked bio fields.
+
+  _[Spec 16](../specifications/16-member-notes-and-duplicate-hints.md) (in review) adds the privilege
+  `member_notes` (keep private member notes). It is elevating
+  (`roleGrantsElevatedPrivileges`), so an `assign_roles`-only holder cannot
+  hand out a role that carries it. The baseline role may never hold it:
+  `enforceKindPermissions` drops it on write and, in
+  `getMemberPermissions`, on read, and the role editor hides the switch on
+  the baseline role. Exporting a member's notes is not a privilege: it
+  needs a structural lead or co-lead, or the Captain role's kind
+  (`canExportMemberNotes`)._
 - **Structural roles are the permission backstop**: `lead`/`admin` hold
   every permission irrevocably, so no permission edit can ever strand a
   camp — the anti-lockout invariant.
