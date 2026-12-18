@@ -35,6 +35,14 @@ happened, for whom, without processing it.
 > "recorded" in the present tense; describe the mechanism as built and
 > dormant.
 
+_[Spec 11](../specifications/11-camp-budget-dues-and-claims.md) (in review)
+adds camp dues, recorded money in and expense claims for theme camps in new
+tables (`member_dues`, `dues_payments`, `camp_claims`, migration `0037`). It
+shows members the `memberships.ref_code` codes above, does not read or write the
+`payments` table or call `payment-tracking.ts`, and adds no gateway, card
+field, payment link or payout. Its code comments call "no gateway" the
+current stance pending Decision 009 (proposed)._
+
 ## How it is built
 
 - `payments` table: polymorphic `subject_type`/`subject_id`, nullable

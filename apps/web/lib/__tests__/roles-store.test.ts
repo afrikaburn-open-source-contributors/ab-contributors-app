@@ -762,7 +762,26 @@ describe("getMemberPermissions", () => {
     expect(await getMemberPermissions(GROUP, USER)).toEqual({
       structuralRole: "member",
       rolePermissions: [BASELINE.permissions, TEAM_LEAD.permissions],
+      holdsCaptainRole: false,
     });
+  });
+
+  it("CLAMPS the baseline on read: a stored member_notes grant is not returned", async () => {
+    // Writes clamp the baseline (setRolePermissions); a row stored with
+    // member_notes anyway must not hand every member the camp's notes.
+    const leakyBaseline = role({
+      ...BASELINE,
+      permissions: { view_member_details: true, member_notes: true },
+    });
+    dbMock.queue([{ id: MEMBERSHIP, role: "member" }]);
+    queueRoles([leakyBaseline, TEAM_LEAD, SAFETY_BARON]);
+    dbMock.queue([]);
+
+    const result = await getMemberPermissions(GROUP, USER);
+    expect(result?.rolePermissions).toEqual([{ view_member_details: true }]);
+    expect(
+      result?.rolePermissions.some((p) => p.member_notes !== undefined),
+    ).toBe(false);
   });
 
   it("returns the structural role even when the camp has no baseline row", async () => {
@@ -773,7 +792,28 @@ describe("getMemberPermissions", () => {
     expect(await getMemberPermissions(GROUP, USER)).toEqual({
       structuralRole: "lead",
       rolePermissions: [],
+      holdsCaptainRole: false,
     });
+  });
+
+  // The member-notes export (feature-source #105; Ryan, 18 Oct 2026) admits captains: the
+  // signal is the held role's KIND, never its permissions.
+  it("reports holding the Captain role only for an ACCEPTED captain-kind assignment", async () => {
+    dbMock.queue([{ id: MEMBERSHIP, role: "member" }]);
+    queueRoles([BASELINE, TEAM_LEAD, CAPTAIN]);
+    dbMock.queue([{ projectRoleId: CAPTAIN_ID }]);
+    expect((await getMemberPermissions(GROUP, USER))?.holdsCaptainRole).toBe(
+      true,
+    );
+
+    // The camp HAS a Captain role, the member holds only Team lead.
+    dbMock.reset();
+    dbMock.queue([{ id: MEMBERSHIP, role: "member" }]);
+    queueRoles([BASELINE, TEAM_LEAD, CAPTAIN]);
+    dbMock.queue([{ projectRoleId: TEAM_LEAD_ID }]);
+    expect((await getMemberPermissions(GROUP, USER))?.holdsCaptainRole).toBe(
+      false,
+    );
   });
 });
 
@@ -860,6 +900,46 @@ describe("getOfficerStatus", () => {
     ]);
     expect(status.outstanding.applies).toBe(true);
     expect(status.outstanding.outstanding).not.toContain("fire_safety_officer");
+  });
+
+  it("reports the section 4 gates as the triggers instead of a hard-coded false (Spec 17)", async () => {
+    dbMock.queue([
+      {
+        status: "submitted",
+        sound: null,
+        hasGenerator: true,
+        hasFire: true,
+        hasGasOrFuel: false,
+      },
+    ]);
+    queueRoles();
+    dbMock.queue([]);
+    const status = await getOfficerStatus(GROUP, EDITION);
+    expect(status.triggers).toMatchObject({
+      hasGenerators: true,
+      hasOpenFlame: true,
+      hasFuelStorage: false,
+    });
+
+    // Not answered reads as false.
+    dbMock.reset();
+    dbMock.queue([
+      {
+        status: "submitted",
+        sound: null,
+        hasGenerator: null,
+        hasFire: null,
+        hasGasOrFuel: true,
+      },
+    ]);
+    queueRoles();
+    dbMock.queue([]);
+    const unanswered = await getOfficerStatus(GROUP, EDITION);
+    expect(unanswered.triggers).toMatchObject({
+      hasGenerators: false,
+      hasOpenFlame: false,
+      hasFuelStorage: true,
+    });
   });
 
   it("is not applicable for a camp with no registration at all", async () => {

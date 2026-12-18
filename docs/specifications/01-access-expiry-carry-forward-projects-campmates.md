@@ -48,6 +48,9 @@ not approved by the code merging.
 - Artwork and mutant-vehicle registrations MUST support Work Access Pass
   requests, safety documents with expiry, and previous-edition answer
   carry-forward (including capped, de-duplicated safety-doc merge).
+  _Amended by [Spec 09](09-work-access-pass-requests.md) (in review): the Work
+  Access Pass request leaves the registration forms and moves to each
+  project's Passes page, where the lead lists named people._
 - Questionnaire list/builder/results MUST mount on `/artworks` and
   `/vehicles` as well as `/camps`, kind-gated (wrong kind → redirect/404).
 - Org review MUST surface safety documents only to actors with the
