@@ -542,6 +542,10 @@ jobs:
             label: "@quagga/types"
             directory: packages/types
             slug: types
+          - workspace: "@quagga/geo"
+            label: "@quagga/geo"
+            directory: packages/geo
+            slug: geo
           # The three apps measure `lib/` only — the label carries that, because
           # the comment is read out of context and "@quagga/web 87%" would
           # otherwise be read as the whole app.

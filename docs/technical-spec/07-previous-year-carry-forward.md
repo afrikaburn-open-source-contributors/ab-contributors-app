@@ -43,6 +43,13 @@ roadmap bullet — this doc is the first dedicated technical record of it.
 > reconciliation as a proposed Decision Record rather than leaving an
 > unrecorded product choice in `docs/roadmap.md` alone.
 
+_[Spec 12](../specifications/12-camp-layout-editor.md) (in review, held for Decision 011)
+offers editors a one-click "Start from last year's layout" that copies the
+camp's drawn layout from its most recent earlier edition into a new edition
+with no layout (`PREVYR-005`). It is never automatic and leaves the
+registration fields' rollover rule unchanged; `docs/roadmap.md` still says
+the layout diagram starts empty every year._
+
 ## How it is built
 
 - `packages/core/src/registration-carry-forward.ts`: `findCarryForwardSource`

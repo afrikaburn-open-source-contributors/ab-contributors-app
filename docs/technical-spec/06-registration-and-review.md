@@ -54,6 +54,12 @@ most complete part of the platform, and the journey it exists for.
   limits (`packages/core/src/word-count.ts`) apply to free-text fields.
   Layout diagram uploads (up to 4 files) go via Vercel Blob
   (`apps/web/app/api/registration/upload/route.ts`).
+
+  _[Spec 12](../specifications/12-camp-layout-editor.md) (in review, held for Decision 011)
+  makes the `size_logistics` area dimensions answer optional when the camp
+  has drawn a layout (`registration-sections.ts`, `hasLayout`), never writes
+  `s4_area_dimensions` from it, and pins a layout snapshot in the submit and
+  resubmit transaction. The uploads stay._
 - **Supplier declarations** replace free text with a picker from the
   supplier repository (see [`12-suppliers.md`](12-suppliers.md)).
 - **State machine** (`packages/core/src/registration-state.ts`): legal

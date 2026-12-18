@@ -298,11 +298,27 @@ preferences at registration. See
 drift note on the "no structured geo data exists" premise, which Decision
 012's own record contradicts.
 
+**Spec 12 (in review, held for Decision 011).** [Spec 12](../specifications/12-camp-layout-editor.md)
+ports source `2484e22` (migration `0038`): a scale layout editor in metres
+for theme camps, with a palette of estimated sizes, advisory warnings, a
+read-only plan for every current member, and a snapshot pinned on submit
+that the org console shows in section 4. It reads no AfrikaBurn map data.
+Its Requirement IDs list which `LAYOUT-*` IDs it meets fully or in part.
+This section's marks are updated only if Decision 011 is accepted and Spec
+12 is approved.
+
 ## 12. Private tent placement under Bedouin tents ❌
 
 **Requirement IDs:** ❌ TENT-001–TENT-034 _(Requirements §12 — depends entirely on §11)_
 
 Depends entirely on §11.
+
+**Spec 12 (in review, held for Decision 011).** [Spec 12](../specifications/12-camp-layout-editor.md)
+lets a shade structure open as its own covered area where private tents are
+placed, with free-text labels only (no link to a member) and warnings for
+walkways, support poles, rigging zones and the covered area's edge. No
+auto-arrange or capacity estimate (`TENT-011`, `TENT-012`, `TENT-015`,
+`TENT-030`–`TENT-034`). Its Requirement IDs list which `TENT-*` IDs it meets.
 
 ## 13. AfrikaBurn map and erf placement ⚠️
 
