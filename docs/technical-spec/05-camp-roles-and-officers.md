@@ -47,6 +47,16 @@ audiences. A member can hold multiple custom roles.
   optional `may_block` flag), `assign_roles`, `manage_roles`,
   `manage_members`. No camp privilege ever overrides a burner's own privacy
   flags or the hard-locked bio fields.
+
+  _[Spec 16](../specifications/16-member-notes-and-duplicate-hints.md) (in review) adds the privilege
+  `member_notes` (keep private member notes). It is elevating
+  (`roleGrantsElevatedPrivileges`), so an `assign_roles`-only holder cannot
+  hand out a role that carries it. The baseline role may never hold it:
+  `enforceKindPermissions` drops it on write and, in
+  `getMemberPermissions`, on read, and the role editor hides the switch on
+  the baseline role. Exporting a member's notes is not a privilege: it
+  needs a structural lead or co-lead, or the Captain role's kind
+  (`canExportMemberNotes`)._
 - **Structural roles are the permission backstop**: `lead`/`admin` hold
   every permission irrevocably, so no permission edit can ever strand a
   camp — the anti-lockout invariant.
@@ -67,6 +77,13 @@ changes) and a trigger condition over the camp's registration data:
 | `fire_safety_officer` | Safety Baron 🔥   | always required for registered camps       |
 | `sound_officer`       | Sound Officer 🔊  | required when the declared sound level ≥ 2 |
 | `safety_monitor`      | Safety Monitor 🛡️ | recommended                                |
+
+_[Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review): the generator,
+fire and fuel triggers now read the camp's section 4 answers
+(`officerTriggersFromRegistration`, null reads as false) on the org status
+board and the camp's officer status, instead of a hard-coded false. The table
+above is unchanged: `officerRequirements` ignores the three flags, so no
+officer becomes required or recommended because of them._
 
 Requirement is soft-enforced — an unassigned required officer shows as an
 outstanding-officers count badge on the camp's settings page and on the
