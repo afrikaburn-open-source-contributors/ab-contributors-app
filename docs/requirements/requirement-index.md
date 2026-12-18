@@ -9,7 +9,7 @@ Generated index of every requirement ID defined in the Requirements. See [Requir
 - **Last changed** is blank until a requirement is edited after 2026-08-05; changes should be logged here and in the Change Record.
 - Rows are never deleted. A removed requirement is struck through with a `Removed` status and a Change Record reference.
 
-**Total requirements tracked: 584**
+**Total requirements tracked: 586**
 
 ---
 
@@ -654,6 +654,8 @@ Generated index of every requirement ID defined in the Requirements. See [Requir
 | SEC-021 | Consent records | — |
 | SEC-022 | Payment security | — |
 | SEC-023 | Incident and breach procedures | — |
+| SEC-024 | Sign in with an existing AfrikaBurn identity, so participants do not need new credentials | 2026-12-13 |
+| SEC-025 | The Contributors App offers the container and gas apps a way to sign its members in with their Contributors App identity; those apps decide their own other sign-in methods | 2026-12-13 |
 
 ## 20. Suggested First Development Release ⚠ ⚠
 
