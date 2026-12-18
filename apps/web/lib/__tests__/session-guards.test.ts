@@ -323,6 +323,44 @@ describe("pendingBlockingRoute — the hard-gate spine", () => {
     expect(await pendingBlockingRoute(USER_ID)).toBe("/questionnaires/abc-123");
   });
 
+  it("does not gate a former camp member on that camp's questionnaire (#69)", async () => {
+    // A send that read its recipients just before an archive committed can
+    // leave a former member holding a pending, blocking camp row. The fill
+    // page refuses them (`mayAnswerForCamp`), so gating on it would lock them
+    // out of the whole app with no way forward. `mayAnswer` is the query's
+    // current-membership check, false for exactly this person.
+    queueActions([
+      {
+        actionKey: "questionnaire:camp-send",
+        blocking: true,
+        status: "pending",
+        audience: "camps",
+        activationStatus: "open",
+        mayAnswer: false,
+      },
+    ]);
+    dbMock.queue(/* no announcement to acknowledge */ []);
+
+    expect(await pendingBlockingRoute(USER_ID)).toBeNull();
+  });
+
+  it("still gates a current camp member on that camp's questionnaire", async () => {
+    queueActions([
+      {
+        actionKey: "questionnaire:camp-send",
+        blocking: true,
+        status: "pending",
+        audience: "camps",
+        activationStatus: "open",
+        mayAnswer: true,
+      },
+    ]);
+
+    expect(await pendingBlockingRoute(USER_ID)).toBe(
+      "/questionnaires/camp-send",
+    );
+  });
+
   it("falls back to /onboarding for a key with no page built for it", async () => {
     // A blocking action nobody can satisfy is worse than a wrong-ish route:
     // the app would gate with nowhere to send them.
