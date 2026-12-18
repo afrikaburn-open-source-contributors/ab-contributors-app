@@ -37,9 +37,15 @@ test.describe("system manager · access expiry on org role assignments", () => {
     await gotoAccount(orgPage, burner.email);
     await elevateVisibleRow(orgPage);
     await gotoAccount(orgPage, burner.email);
+    // Visible copy only, here and below — ResponsiveDataTable renders the
+    // <table> AND the mobile cards, and `.first()` alone is the display:none
+    // one at 360px. The toHaveCount(0) absences still count both copies.
     // Present first: the row has rendered its resolved grants…
     await expect(
-      orgPage.getByText(/can permanently destroy records/i).first(),
+      orgPage
+        .getByText(/can permanently destroy records/i)
+        .filter({ visible: true })
+        .first(),
     ).toBeVisible();
     // …and only then the absence: no end date yet.
     await expect(orgPage.getByText(LAST_DAY_TEXT)).toHaveCount(0);
@@ -70,9 +76,14 @@ test.describe("system manager · access expiry on org role assignments", () => {
     // STORED: a fresh server render shows it on the row, and the grant still
     // resolves — a future end date takes nothing away today.
     await gotoAccount(orgPage, burner.email);
-    await expect(orgPage.getByText(LAST_DAY_TEXT).first()).toBeVisible();
     await expect(
-      orgPage.getByText(/can permanently destroy records/i).first(),
+      orgPage.getByText(LAST_DAY_TEXT).filter({ visible: true }).first(),
+    ).toBeVisible();
+    await expect(
+      orgPage
+        .getByText(/can permanently destroy records/i)
+        .filter({ visible: true })
+        .first(),
     ).toBeVisible();
 
     // RE-OPENS AS THE SAME DAY, then CLEARS.
@@ -89,7 +100,10 @@ test.describe("system manager · access expiry on org role assignments", () => {
 
     await gotoAccount(orgPage, burner.email);
     await expect(
-      orgPage.getByText(/can permanently destroy records/i).first(),
+      orgPage
+        .getByText(/can permanently destroy records/i)
+        .filter({ visible: true })
+        .first(),
     ).toBeVisible();
     await expect(orgPage.getByText(LAST_DAY_TEXT)).toHaveCount(0);
   });

@@ -86,6 +86,12 @@ export async function createQuestionnaireAction(
   if (!group) return { ok: false, error: "Camp not found." };
   const groupId = group.id;
 
+  // Membership comes FIRST, before any check that reads the input against the
+  // camp: a non-member gets exactly the unknown-slug answer, so this action
+  // can't be used to learn that a camp (free camps are undiscoverable) exists.
+  const permissionMembership = await getMemberPermissions(groupId, user.id);
+  if (!permissionMembership) return { ok: false, error: "Camp not found." };
+
   const audience: ProjectAudience = {
     kind: "project",
     groupId,
@@ -100,10 +106,6 @@ export async function createQuestionnaireAction(
   // Authz + scope: lead/admin OR a member holding manage_questionnaires WITHIN
   // their configured audience_roles + may_block scope (docs/technical-spec/10-questionnaire-engine.md
   // §"Roles v2" — server-side enforcement).
-  const permissionMembership = await getMemberPermissions(groupId, user.id);
-  if (!permissionMembership) {
-    return { ok: false, error: "You're not a member of this camp." };
-  }
   const baselineRoleId = await getBaselineRoleId(groupId);
   if (
     !canAuthorProjectQuestionnaire(
@@ -192,6 +194,13 @@ export async function closeQuestionnaireAction(
   if (!group) return { ok: false, error: "Camp not found." };
   const groupId = group.id;
 
+  // Membership comes FIRST, before the activation is read: otherwise a
+  // signed-in stranger posting any slug + a random UUID got "isn't this
+  // camp's" for a real camp and "Camp not found." for a made-up one — an
+  // existence oracle for free camps, which must stay undiscoverable.
+  const permissionMembership = await getMemberPermissions(groupId, user.id);
+  if (!permissionMembership) return { ok: false, error: "Camp not found." };
+
   const rows = await db()
     .select({
       status: schema.questionnaireActivations.status,
@@ -224,10 +233,6 @@ export async function closeQuestionnaireAction(
 
   // You may recall what you could have sent: the same scope check the send ran,
   // against the audience this one actually went to.
-  const permissionMembership = await getMemberPermissions(groupId, user.id);
-  if (!permissionMembership) {
-    return { ok: false, error: "You're not a member of this camp." };
-  }
   const baselineRoleId = await getBaselineRoleId(groupId);
   if (
     !canAuthorProjectQuestionnaire(

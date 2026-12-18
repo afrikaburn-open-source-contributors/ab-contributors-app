@@ -1,7 +1,7 @@
 <!--
 TITLE: Conventional Commits with a workspace scope — see CONTRIBUTING.md.
     type(scope): imperative subject, lowercase, no full stop, <=72 chars
-Scopes: web · org · suppliers · core · db · ui · auth · types · e2e · repo
+Scopes: web · org · suppliers · core · db · ui · auth · types · geo · e2e · repo
 Template: security — auth, sessions, privacy projection, authz predicates.
 Prove: the server boundary (UI hiding is never the security boundary).
 Requirements: Implements OR Exempt only — delete the unused line. No Modifies (use docs).
