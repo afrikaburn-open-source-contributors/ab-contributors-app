@@ -25,6 +25,10 @@ export const SECURITY_EVENT_TITLES: Readonly<
   email_change_revoked: "Sign-in email change reversed",
   deletion_requested: "Account deletion requested",
   deletion_cancelled: "Account deletion cancelled",
+  afrikaburn_connected: "AfrikaBurn sign-in connected",
+  afrikaburn_disconnected: "AfrikaBurn sign-in disconnected",
+  account_reclaimed:
+    "Email confirmed from outside the account: AfrikaBurn, passkeys and two-factor removed, every device signed out",
 };
 
 /** The display title for a security event kind. */

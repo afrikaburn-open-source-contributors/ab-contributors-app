@@ -25,7 +25,8 @@
     "@quagga/db": "workspace:*",
     "@quagga/types": "workspace:*",
     "better-auth": "1.6.25",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "jose": "6.2.4"
   },
   "devDependencies": {
     "@quagga/eslint-config": "workspace:*",

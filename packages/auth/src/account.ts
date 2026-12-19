@@ -1,10 +1,15 @@
 import { desc, eq } from "drizzle-orm";
 import { createHttpDb, schema } from "@quagga/db";
-import { isSanitized } from "@quagga/core";
+import {
+  AFRIKABURN_STALE_SESSION_CODE,
+  canUnlinkSignInMethod,
+  describeAfrikaBurnError,
+  isSanitized,
+} from "@quagga/core";
 import type { SecurityEventLogKind } from "@quagga/types";
 
 import { auth } from "./config";
-import { isAuthConfigured } from "./env";
+import { AFRIKABURN_PROVIDER_ID, isAuthConfigured } from "./env";
 
 // THE READ SIDE OF ACCOUNT SECURITY, for all three apps (roadmap M4-21).
 //
@@ -492,11 +497,12 @@ export async function listLinkedAccounts(
 const SIGN_IN_METHOD_LABELS: Record<string, string> = {
   credential: "Email",
   google: "Google",
+  afrikaburn: "AfrikaBurn",
 };
 
 /**
  * Human-readable sign-in method(s) for a set of linked accounts, in a stable
- * order (Email, then Google, then anything else), de-duplicated. Returns null
+ * order (Email, then AfrikaBurn, then Google, then anything else), de-duplicated. Returns null
  * when nothing determinable is linked so callers can render an honest fallback
  * ("Not available") rather than a wrong literal. Single source of truth for any
  * surface that names the sign-in method.
@@ -515,11 +521,89 @@ export function describeSignInMethods(
   }
   const unique = [...new Set(labels)];
   if (unique.length === 0) return null;
-  const order = ["Email", "Google"];
+  const order = ["Email", "AfrikaBurn", "Google"];
   const rank = (label: string) => {
     const i = order.indexOf(label);
     return i === -1 ? order.length : i;
   };
   unique.sort((a, b) => rank(a) - rank(b));
   return unique.join(", ");
+}
+
+// --- Disconnecting AfrikaBurn (Spec 08) ------------------------------------
+
+export type DisconnectAfrikaBurnResult =
+  | {
+      ok: true;
+      /** Cookies the app must hand back (see `parseSetCookies`). */
+      headers: Headers | null;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * Disconnect the caller's AfrikaBurn sign-in. Spec 08:
+ *   - needs a FRESH session: Better Auth's `/unlink-account` enforces
+ *     `freshAge` itself, so a stale session is refused by the library;
+ *   - honours the last-method rule (`canUnlinkSignInMethod`) before asking,
+ *     and the library refuses the last account too;
+ *   - signs the account out everywhere else, because a wrong or hijacked
+ *     connection may already have produced sessions;
+ *   - is recorded by the CALLING app as `afrikaburn_disconnected` (it owns
+ *     the `users` row and the request context).
+ *
+ * Never throws: every refusal comes back as a plain reason to show.
+ */
+export async function disconnectAfrikaBurn(
+  headers: Headers,
+): Promise<DisconnectAfrikaBurnResult> {
+  if (!authReady()) {
+    return { ok: false, reason: "Sign-in isn't configured yet." };
+  }
+  const linked = await listLinkedAccounts(headers);
+  if (!linked.some((a) => a.providerId === AFRIKABURN_PROVIDER_ID)) {
+    return { ok: false, reason: "AfrikaBurn isn't connected to this account." };
+  }
+  const guard = canUnlinkSignInMethod(linked.length);
+  if (!guard.ok) return { ok: false, reason: guard.reason };
+
+  try {
+    await auth.api.unlinkAccount({
+      headers,
+      body: { providerId: AFRIKABURN_PROVIDER_ID },
+    });
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "body" in err
+        ? (err as { body?: { code?: string } }).body?.code
+        : undefined;
+    if (code === "SESSION_NOT_FRESH") {
+      return {
+        ok: false,
+        reason: describeAfrikaBurnError(AFRIKABURN_STALE_SESSION_CODE).replace(
+          "connect",
+          "disconnect",
+        ),
+      };
+    }
+    return {
+      ok: false,
+      reason: "We couldn't disconnect AfrikaBurn. Try again in a moment.",
+    };
+  }
+
+  // The connection is already gone; signing out elsewhere is the second
+  // half. If it fails, say so rather than claim the account is clean.
+  try {
+    const result = await auth.api.revokeOtherSessions({
+      headers,
+      returnHeaders: true,
+    });
+    return { ok: true, headers: result.headers ?? null };
+  } catch {
+    return {
+      ok: false,
+      reason:
+        'AfrikaBurn is disconnected, but we couldn\'t sign your other devices out. Use "Sign out everywhere else" on the Security page.',
+    };
+  }
 }

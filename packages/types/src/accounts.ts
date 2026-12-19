@@ -129,5 +129,9 @@ export const SecurityEventLogKind = z.enum([
   "email_change_revoked",
   "deletion_requested",
   "deletion_cancelled",
+  // Sign in with AfrikaBurn (Spec 08).
+  "afrikaburn_connected",
+  "afrikaburn_disconnected",
+  "account_reclaimed",
 ]);
 export type SecurityEventLogKind = z.infer<typeof SecurityEventLogKind>;

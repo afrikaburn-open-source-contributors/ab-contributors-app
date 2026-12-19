@@ -260,6 +260,10 @@ export const securityEventKindEnum = pgEnum("security_event_kind", [
   "email_change_revoked",
   "deletion_requested",
   "deletion_cancelled",
+  // Sign in with AfrikaBurn (Spec 08).
+  "afrikaburn_connected",
+  "afrikaburn_disconnected",
+  "account_reclaimed",
 ]);
 
 // Notifications & bulletins (docs/technical-spec/11-bulletins-and-notifications.md, build-spec §Notifications).
@@ -587,6 +591,14 @@ export const account = pgTable(
   },
   (a) => ({
     userIdx: index("account_user_id_idx").on(a.userId),
+    // One provider identity can belong to ONE account, ever (Spec 08). Better
+    // Auth checks this in code before linking; the index makes it impossible
+    // for a race or a bug to attach the same AfrikaBurn `sub` (or Google id)
+    // to two accounts.
+    providerAccountUnique: uniqueIndex("account_provider_account_unique").on(
+      a.providerId,
+      a.accountId,
+    ),
   }),
 );
 
@@ -3732,10 +3744,9 @@ export const memberDuplicateDismissals = pgTable(
     userBId: uuid("user_b_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    dismissedByUserId: uuid("dismissed_by_user_id").references(
-      () => users.id,
-      { onDelete: "set null" },
-    ),
+    dismissedByUserId: uuid("dismissed_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
   },
   (d) => ({
