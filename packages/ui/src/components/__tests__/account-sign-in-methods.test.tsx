@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { AFRIKABURN_CONNECT_NOTE } from "@quagga/core";
 
 import { AccountSignInMethods } from "../account-sign-in-methods";
 import type { PasswordAssessment } from "../account-change-password";
@@ -154,5 +155,139 @@ describe("the passkeys row", () => {
     expect(
       screen.getByRole("link", { name: "Manage" }).getAttribute("href"),
     ).toBe("/portal/account/security");
+  });
+});
+
+describe("the AfrikaBurn row (Spec 08)", () => {
+  function afrikaBurn(
+    over: Partial<{
+      linked: boolean;
+      onConnect: () => Promise<string | null>;
+      onDisconnect: () => Promise<{ ok: boolean; message: string }>;
+    }> = {},
+  ) {
+    return {
+      linked: false,
+      onConnect: vi.fn().mockResolvedValue(null),
+      onDisconnect: vi
+        .fn()
+        .mockResolvedValue({ ok: true, message: "Disconnected." }),
+      ...over,
+    };
+  }
+
+  it("renders no row when the app leaves it out (not configured)", () => {
+    renderMethods();
+    // The list itself rendered...
+    expect(screen.getByText("Google")).toBeDefined();
+    // ...but nothing about AfrikaBurn did.
+    expect(screen.queryByText("AfrikaBurn")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+    expect(screen.queryByText(AFRIKABURN_CONNECT_NOTE)).toBeNull();
+  });
+
+  it("shows the matching-email note and Connect when not linked", () => {
+    renderMethods({ afrikaBurn: afrikaBurn() });
+    expect(screen.getByText("AfrikaBurn")).toBeDefined();
+    expect(screen.getByText(AFRIKABURN_CONNECT_NOTE)).toBeDefined();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  });
+
+  it("Connect starts the round trip and stays pending on its way", async () => {
+    const onConnect = vi.fn(() => new Promise<string | null>(() => {}));
+    renderMethods({ afrikaBurn: afrikaBurn({ onConnect }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    const pending = (await screen.findByRole("button", {
+      name: "Redirecting…",
+    })) as HTMLButtonElement;
+    expect(pending.disabled).toBe(true);
+  });
+
+  it("Connect shows the error it resolved with and re-enables", async () => {
+    const onConnect = vi.fn().mockResolvedValue("Sign in again first.");
+    renderMethods({ afrikaBurn: afrikaBurn({ onConnect }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Sign in again first.",
+    );
+    const connect = screen.getByRole("button", {
+      name: "Connect",
+    }) as HTMLButtonElement;
+    expect(connect.disabled).toBe(false);
+  });
+
+  it("Disconnect calls the action, shows its message, and refreshes on success", async () => {
+    const onDisconnect = vi.fn().mockResolvedValue({
+      ok: true,
+      message: "AfrikaBurn is disconnected.",
+    });
+    const onChanged = vi.fn();
+    renderMethods({
+      afrikaBurn: afrikaBurn({ linked: true, onDisconnect }),
+      onChanged,
+    });
+
+    expect(
+      screen.getByText(/sign in with your AfrikaBurn account/),
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "AfrikaBurn is disconnected.",
+    );
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("Disconnect shows a refusal as an alert and does not refresh", async () => {
+    const onDisconnect = vi.fn().mockResolvedValue({
+      ok: false,
+      message: "Sign out and sign in again first.",
+    });
+    const onChanged = vi.fn();
+    renderMethods({
+      afrikaBurn: afrikaBurn({ linked: true, onDisconnect }),
+      onChanged,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Sign out and sign in again first.",
+    );
+    await waitFor(() => expect(onDisconnect).toHaveBeenCalled());
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole("button", { name: "Disconnect" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("disables Disconnect when AfrikaBurn is the last way in", () => {
+    renderMethods({
+      hasPassword: false,
+      methodCount: 1,
+      afrikaBurn: afrikaBurn({ linked: true }),
+    });
+    const disconnect = screen.getByRole("button", {
+      name: "Disconnect",
+    }) as HTMLButtonElement;
+    expect(disconnect.disabled).toBe(true);
+    expect(disconnect.getAttribute("title")).toMatch(/only way to sign in/);
+  });
+
+  it("enables Disconnect when another method remains", () => {
+    renderMethods({
+      methodCount: 2,
+      afrikaBurn: afrikaBurn({ linked: true }),
+    });
+    const disconnect = screen.getByRole("button", {
+      name: "Disconnect",
+    }) as HTMLButtonElement;
+    expect(disconnect.disabled).toBe(false);
+    expect(disconnect.getAttribute("title")).toBeNull();
   });
 });

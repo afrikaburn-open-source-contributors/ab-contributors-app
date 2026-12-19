@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { isAfrikaBurnConfigured } from "@quagga/auth/env";
+
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getEditionLabel } from "@/lib/edition";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -24,7 +26,9 @@ export default async function SupplierSignUpPage() {
 
   return (
     <AuthShell editionLabel={editionLabel}>
-      <SupplierSignUpForm />
+      <SupplierSignUpForm
+        afrikaBurnEnabled={isAfrikaBurnConfigured(process.env)}
+      />
     </AuthShell>
   );
 }

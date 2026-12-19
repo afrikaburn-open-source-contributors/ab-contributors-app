@@ -68,7 +68,7 @@ export function AfrikaBurnSignInButton({
     setError(null);
     setPending(true);
     onPendingChange?.(true);
-    let failed = false;
+    let failed: boolean;
     try {
       const result = await client.signIn.oauth2({
         providerId: AFRIKABURN_PROVIDER_ID,

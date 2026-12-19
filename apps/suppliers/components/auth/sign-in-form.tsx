@@ -10,6 +10,7 @@ import { Input } from "@quagga/ui/components/input";
 import { PasswordInput } from "@quagga/ui/components/password-input";
 
 import { AccountTwoFactorChallenge } from "@quagga/ui/components/account-two-factor-challenge";
+import { AfrikaBurnSignInButton } from "@quagga/ui/components/afrikaburn-sign-in";
 import { authClient } from "@/lib/auth-client";
 
 // Supplier sign-in (canvas `OX6KJ` desktop / `xgCd7` mobile), redesigned to
@@ -26,7 +27,16 @@ import { authClient } from "@/lib/auth-client";
 
 const GENERIC_PROBLEM = "Something went wrong. Please try again in a moment.";
 
-export function SupplierSignInForm() {
+export function SupplierSignInForm({
+  afrikaBurnEnabled = false,
+}: {
+  /**
+   * Sign in with AfrikaBurn (Spec 08): the server page passes
+   * `isAfrikaBurnConfigured`, so the button never renders where the provider
+   * (or an email provider) is missing.
+   */
+  afrikaBurnEnabled?: boolean;
+} = {}) {
   const router = useRouter();
 
   const [email, setEmail] = React.useState("");
@@ -34,7 +44,9 @@ export function SupplierSignInForm() {
   const [pending, setPending] = React.useState(false);
   // Correct password + 2FA enrolled returns a challenge, not a session.
   const [needsTwoFactor, setNeedsTwoFactor] = React.useState(false);
+  const [afrikaBurnPending, setAfrikaBurnPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const busy = pending || afrikaBurnPending;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -95,7 +107,7 @@ export function SupplierSignInForm() {
           placeholder="bookings@yourbusiness.co.za"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          disabled={pending}
+          disabled={busy}
           required
         />
       </Field>
@@ -109,7 +121,7 @@ export function SupplierSignInForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           hideStrength
-          disabled={pending}
+          disabled={busy}
           required
         />
       </Field>
@@ -129,9 +141,27 @@ export function SupplierSignInForm() {
         </p>
       ) : null}
 
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" disabled={busy}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
+
+      {afrikaBurnEnabled ? (
+        <>
+          <div className="flex items-center gap-3 py-1">
+            <span className="h-px flex-1 bg-border" />
+            <span className="text-xs uppercase tracking-widest text-muted-foreground">
+              or
+            </span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <AfrikaBurnSignInButton
+            client={authClient}
+            callbackURL="/onboarding"
+            disabled={busy}
+            onPendingChange={setAfrikaBurnPending}
+          />
+        </>
+      ) : null}
 
       <p className="text-xs text-muted-foreground">
         If something doesn&apos;t match we&apos;ll just say so — we never reveal

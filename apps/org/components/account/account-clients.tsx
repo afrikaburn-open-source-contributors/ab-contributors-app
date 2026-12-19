@@ -17,9 +17,11 @@ import {
   type SessionView,
 } from "@quagga/ui/components/account-sessions";
 import { AccountSignInMethods } from "@quagga/ui/components/account-sign-in-methods";
+import { startAfrikaBurnLink } from "@quagga/ui/components/afrikaburn-sign-in";
 import { authClient } from "@/lib/auth-client";
 import {
   changePassword,
+  disconnectAfrikaBurn,
   revokeOtherSessions,
   revokeSession,
 } from "@/lib/actions/account";
@@ -75,12 +77,17 @@ export function SessionList({ sessions }: { sessions: SessionView[] }) {
   );
 }
 
-export function SignInMethods(props: {
+export function SignInMethods({
+  afrikaBurn,
+  ...props
+}: {
   hasPassword: boolean;
   passwordAddedAt: string | null;
   googleEmail: string | null;
   googleLinked: boolean;
   methodCount: number;
+  /** Sign in with AfrikaBurn (Spec 08), or null when it is not configured. */
+  afrikaBurn: { linked: boolean } | null;
 }) {
   const router = useRouter();
   const unlinkCap = AUTH_CAPABILITIES.unlinkAccount;
@@ -95,6 +102,20 @@ export function SignInMethods(props: {
       assessPassword={assessPassword}
       onChangePassword={changePassword}
       onChanged={() => router.refresh()}
+      afrikaBurn={
+        afrikaBurn
+          ? {
+              linked: afrikaBurn.linked,
+              onConnect: () => startAfrikaBurnLink(authClient, "/account"),
+              onDisconnect: async () => {
+                const result = await disconnectAfrikaBurn();
+                return result.ok
+                  ? { ok: true, message: result.message ?? "Disconnected." }
+                  : { ok: false, message: result.error };
+              },
+            }
+          : undefined
+      }
     />
   );
 }

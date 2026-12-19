@@ -9,9 +9,11 @@ import { Field } from "@quagga/ui/components/field";
 import { Input } from "@quagga/ui/components/input";
 import { PasswordInput } from "@quagga/ui/components/password-input";
 import { AccountTwoFactorChallenge } from "@quagga/ui/components/account-two-factor-challenge";
+import { AfrikaBurnSignInButton } from "@quagga/ui/components/afrikaburn-sign-in";
 import { authClient } from "@/lib/auth-client";
 
-// Branded email/password + Google auth form for the organiser console, talking
+// Branded email/password + Google (+ AfrikaBurn, when configured, Spec 08)
+// auth form for the organiser console, talking
 // to our OWN self-hosted Better Auth at /api/auth/* (@quagga/auth). Mirrors the
 // participant app's form (one password field, no confirm, length-based strength
 // on sign-up) and keeps every message enumeration-safe.
@@ -29,7 +31,18 @@ const SIGN_UP_GENERIC =
   "Check your inbox — if that address is new, we've sent a link to confirm your account.";
 const GENERIC_PROBLEM = "Something went wrong. Please try again in a moment.";
 
-export function AuthForm({ mode }: { mode: AuthMode }) {
+export function AuthForm({
+  mode,
+  afrikaBurnEnabled = false,
+}: {
+  mode: AuthMode;
+  /**
+   * Sign in with AfrikaBurn (Spec 08): the server page passes
+   * `isAfrikaBurnConfigured`, so the button never renders where the provider
+   * (or an email provider) is missing.
+   */
+  afrikaBurnEnabled?: boolean;
+}) {
   const router = useRouter();
   const isSignUp = mode === "sign-up";
 
@@ -39,6 +52,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   // Set when a correct password returns a 2FA challenge instead of a session.
   const [needsTwoFactor, setNeedsTwoFactor] = React.useState(false);
   const [googlePending, setGooglePending] = React.useState(false);
+  const [afrikaBurnPending, setAfrikaBurnPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
@@ -146,7 +160,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
     }
   }
 
-  const busy = pending || googlePending;
+  const busy = pending || googlePending || afrikaBurnPending;
 
   if (needsTwoFactor) {
     return (
@@ -240,6 +254,16 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
         </span>
         <span className="h-px flex-1 bg-border" />
       </div>
+
+      {afrikaBurnEnabled ? (
+        // Above Google, below the email form, as in the participant app.
+        <AfrikaBurnSignInButton
+          client={authClient}
+          callbackURL="/"
+          disabled={busy}
+          onPendingChange={setAfrikaBurnPending}
+        />
+      ) : null}
 
       <Button
         type="button"
