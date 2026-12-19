@@ -61,9 +61,11 @@ export E2E_GOD_PASSWORD="${E2E_GOD_PASSWORD:-correct-horse-battery-staple-e2e}"
 # on an unclaimed god address from seizing the console was pinned only by a
 # unit test of canBootstrapGod.
 #
-# Local stack only: this address would become god the moment it was verified.
+# Same reserved `.test` domain as every UI sign-up in the suite (e2e/lib/
+# identity.ts), so it can never reach a real inbox. Local stack only: this
+# address would become god the moment it was verified.
 # Set E2E_UNVERIFIED_GOD_EMAIL= (empty) to leave it out.
-export E2E_UNVERIFIED_GOD_EMAIL="${E2E_UNVERIFIED_GOD_EMAIL-e2e-unverified-god@quagga.local}"
+export E2E_UNVERIFIED_GOD_EMAIL="${E2E_UNVERIFIED_GOD_EMAIL-unverified-god@e2e.quagga.test}"
 if [ -n "$E2E_UNVERIFIED_GOD_EMAIL" ]; then
   case ",$GOD_EMAILS," in
     *",$E2E_UNVERIFIED_GOD_EMAIL,"*) ;;

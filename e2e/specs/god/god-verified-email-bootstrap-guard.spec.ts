@@ -77,19 +77,38 @@ test.describe("god verified-email bootstrap guard", () => {
     await expect(webPage.getByLabel("Email", { exact: true })).toBeVisible();
     await webPage.getByLabel("Email", { exact: true }).fill(email);
     await webPage.getByLabel("Password", { exact: true }).fill(TEST_PASSWORD);
+    // Wait for the sign-up itself, as signUpBurner does. Navigating straight
+    // after the click raced the request: the first CI run of this test found
+    // no session afterwards.
+    const signUp = webPage.waitForResponse(
+      (r) =>
+        r.url().includes("/api/auth/sign-up") &&
+        r.request().method() === "POST",
+    );
     await webPage.getByRole("button", { name: "Create account" }).click();
-    // Prove we hold a session (onboarding does not bounce to sign-in).
-    await webPage.goto("/onboarding");
-    if (/\/auth\/sign-in/.test(webPage.url())) {
+    const signUpStatus = (await signUp).status();
+    const hasSession = async () =>
+      (await webPage.context().cookies()).some(
+        (c) => /quagga\.session_token$/.test(c.name) && c.value.length > 0,
+      );
+    await expect
+      .poll(hasSession, { timeout: 10_000 })
+      .toBe(true)
+      .catch(() => undefined);
+    if (!(await hasSession())) {
       // The address is FIXED (it has to be on GOD_EMAILS), so on a database an
       // earlier run used, the account already exists and the sign-up above
-      // created nothing. CI resets the database every run; a local rerun
+      // signed nothing in. CI resets the database every run; a local rerun
       // without E2E_RESET_DB=1 lands here. The account is just as unverified
       // (mail is off, and nothing verifies it), so sign in and carry on.
       await signInAs(webPage, { email, password: TEST_PASSWORD });
-      await webPage.goto("/onboarding");
     }
-    await expect(webPage).not.toHaveURL(/\/auth\/sign-in/);
+    // Prove we hold a session (onboarding does not bounce to sign-in).
+    await webPage.goto("/onboarding");
+    await expect(
+      webPage,
+      `no session after sign-up (sign-up POST answered ${signUpStatus})`,
+    ).not.toHaveURL(/\/auth\/sign-in/);
 
     // Sign that same identity into the org console. resolveOrgSession runs the
     // bootstrap — and REFUSES, because the email, though listed, is unverified.
