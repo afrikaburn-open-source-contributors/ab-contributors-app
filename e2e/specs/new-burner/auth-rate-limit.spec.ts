@@ -27,6 +27,7 @@
 
 import { test, expect } from "../../fixtures";
 import { signUpBurner } from "../../personas/factories";
+import { expectsRateLimit } from "../../lib/env";
 
 const SIGN_IN_ENDPOINT = "/api/auth/sign-in/email";
 const MAX_ATTEMPTS = 40; // comfortably above Better Auth's sensitive-path limits
@@ -61,6 +62,17 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
       if (status === 401 || status === 400) sawAuthFailure = true;
     }
 
+    // CI's `auth limits` shard runs this against a production build with the
+    // limiter at Better Auth's own defaults and sets E2E_EXPECT_RATE_LIMIT=1.
+    // There a missing 429 is a FAILURE, never a skip: a skip would let the
+    // one job that exists to prove the throttle go green without proving it.
+    if (expectsRateLimit()) {
+      expect(
+        throttledAt,
+        `no 429 within ${MAX_ATTEMPTS} wrong-password sign-ins on a deployment ` +
+          "that is meant to throttle",
+      ).not.toBeNull();
+    }
     test.skip(
       throttledAt === null,
       `No 429 within ${MAX_ATTEMPTS} attempts — rate limiting appears OFF on this ` +

@@ -80,6 +80,15 @@ test.describe("god verified-email bootstrap guard", () => {
     await webPage.getByRole("button", { name: "Create account" }).click();
     // Prove we hold a session (onboarding does not bounce to sign-in).
     await webPage.goto("/onboarding");
+    if (/\/auth\/sign-in/.test(webPage.url())) {
+      // The address is FIXED (it has to be on GOD_EMAILS), so on a database an
+      // earlier run used, the account already exists and the sign-up above
+      // created nothing. CI resets the database every run; a local rerun
+      // without E2E_RESET_DB=1 lands here. The account is just as unverified
+      // (mail is off, and nothing verifies it), so sign in and carry on.
+      await signInAs(webPage, { email, password: TEST_PASSWORD });
+      await webPage.goto("/onboarding");
+    }
     await expect(webPage).not.toHaveURL(/\/auth\/sign-in/);
 
     // Sign that same identity into the org console. resolveOrgSession runs the

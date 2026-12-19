@@ -52,6 +52,25 @@ export AUTH_RATE_LIMIT_MAX="${AUTH_RATE_LIMIT_MAX:-10000}"
 export E2E_GOD_EMAIL="${E2E_GOD_EMAIL:-e2e-god@quagga.local}"
 export E2E_GOD_PASSWORD="${E2E_GOD_PASSWORD:-correct-horse-battery-staple-e2e}"
 
+# THE UNVERIFIED GOD ADDRESS, or the one test of the verified-email guard
+# skips on every run. specs/god/god-verified-email-bootstrap-guard.spec.ts signs
+# this address up through the UI and proves it is REFUSED god: it is on
+# GOD_EMAILS exactly like the real god, and differs only in never being
+# verified (mail is off here, and the bootstrap above verifies E2E_GOD_EMAIL
+# alone). Without these two lines the guard that stops a self-service sign-up
+# on an unclaimed god address from seizing the console was pinned only by a
+# unit test of canBootstrapGod.
+#
+# Local stack only: this address would become god the moment it was verified.
+# Set E2E_UNVERIFIED_GOD_EMAIL= (empty) to leave it out.
+export E2E_UNVERIFIED_GOD_EMAIL="${E2E_UNVERIFIED_GOD_EMAIL-e2e-unverified-god@quagga.local}"
+if [ -n "$E2E_UNVERIFIED_GOD_EMAIL" ]; then
+  case ",$GOD_EMAILS," in
+    *",$E2E_UNVERIFIED_GOD_EMAIL,"*) ;;
+    *) export GOD_EMAILS="$GOD_EMAILS,$E2E_UNVERIFIED_GOD_EMAIL" ;;
+  esac
+fi
+
 export E2E_MAIL_MODE="${E2E_MAIL_MODE:-off}"
 export E2E_REQUIRE_EMAIL_VERIFICATION="${E2E_REQUIRE_EMAIL_VERIFICATION:-false}"
 
