@@ -200,7 +200,7 @@ Two kinds:
 
 - **workspace names with their npm scope dropped** —
 
-  `web` · `org` · `suppliers` · `core` · `db` · `ui` · `auth` · `types` · `e2e`
+  `web` · `org` · `suppliers` · `core` · `db` · `ui` · `auth` · `types` · `geo` · `e2e`
 
 - **`repo`** — root-level changes (turbo config, workspace tooling, this file).
 

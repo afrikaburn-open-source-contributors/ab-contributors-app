@@ -42,6 +42,17 @@ who will read it and why); encrypted at rest; never public, never in a list
 or export, visible only on a member detail view, audited on every read. Full
 model: [`technical-spec/14-audit-trail-and-medical-access.md`](technical-spec/14-audit-trail-and-medical-access.md).
 
+_[Spec 16](specifications/16-member-notes-and-duplicate-hints.md) (in review)
+adds private member notes: free text that a project's leads, co-leads,
+captains and `member_notes` holders write about members, encrypted with
+`PGCRYPTO_KEY` (refused without it), not shown to the member. This document
+records no lawful basis and no retention period for them yet: notes are kept
+with no time limit while the person is a current or archived member, and are
+deleted when they leave the project or their account is erased. Reads are not
+audited, and nothing stops a note holding health information. The only
+access path is a lead-run export for a POPIA s23 request, so "a self-service
+export is not yet built" below still holds._
+
 ## Encryption and key management
 
 AES-256-GCM is comfortably sufficient under POPIA s19 (no specific

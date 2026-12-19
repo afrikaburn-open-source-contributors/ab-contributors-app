@@ -17,6 +17,11 @@
 # (NEON_ENV_SCRIPT=<old copy>) "redeploy sends deploymentId and name" fails
 # with the exact pre-fix body, {"deploymentId":…}; removing the
 # `!= "production"` filter fails it too (the production build is picked).
+#
+# Review of #96 (follow-ups): a redeploy now happens only when the env just
+# changed (new Neon branch or a missing env row), so a plain push costs no
+# extra builds; and with HEAD_SHA only that commit's preview is redeployed,
+# never the previous commit's.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,18 +48,25 @@ with open(log_path, "a") as log:
     log.write(f"{method} {path}\n")
 
 status, body = 200, {}
-if path.endswith("/branches"):
-    body = {"branches": [
-        {"id": "br-prod", "name": "main", "primary": True},
-        {"id": "br-a", "name": "preview/feat-a"},
-    ]}
+if path.endswith("/branches") and method == "POST":
+    body = {"branch": {"id": "br-a", "name": "preview/feat-a"}}
+elif path.endswith("/branches"):
+    branches = [{"id": "br-prod", "name": "main", "primary": True}]
+    if mode != "newbranch":
+        branches.append({"id": "br-a", "name": "preview/feat-a"})
+    body = {"branches": branches}
 elif path.endswith("/endpoints"):
     body = {"endpoints": [{"id": "ep-a", "branch_id": "br-a", "current_state": "idle"}]}
 elif path.endswith("/connection_uri"):
     host = "ep-a-pooler.example.neon.tech" if "pooled=true" in url else "ep-a.example.neon.tech"
     body = {"uri": f"postgresql://u:secret@{host}/db"}
 elif "/env" in path and method == "GET":
-    body = {"envs": []}
+    # "envpresent": both rows already exist for this git branch, as on every
+    # push after the first.
+    body = {"envs": [
+        {"id": "e-" + k, "key": k, "target": ["preview"], "gitBranch": "feat-a"}
+        for k in ("DATABASE_URL", "DATABASE_URL_UNPOOLED")
+    ] if mode in ("envpresent", "newbranch") else []}
 elif "/env" in path and method == "POST":
     body = {"created": {"id": "env1"}}
 elif path.endswith("/v6/deployments"):
@@ -62,19 +74,24 @@ elif path.endswith("/v6/deployments"):
     if mode == "listfail":
         status, body = 403, {"error": {"code": "forbidden"}}
     else:
-        def dep(uid, ref, target=None, name=project + "-app"):
-            d = {"uid": uid, "url": uid + ".vercel.app", "meta": {"githubCommitRef": ref},
+        def dep(uid, ref, target=None, name=project + "-app", sha="sha-old"):
+            d = {"uid": uid, "url": uid + ".vercel.app",
+                 "meta": {"githubCommitRef": ref, "githubCommitSha": sha},
                  "target": target}
             if name is not None and mode != "noname":
                 d["name"] = name
             return d
         # Newest first, as Vercel lists them. The branch's production build and
         # another branch's preview come first and must never be chosen.
-        body = {"deployments": [
-            dep(f"dpl_{project}_prod", "feat-a", target="production"),
-            dep(f"dpl_{project}_other", "feat-b"),
+        deps = [
+            dep(f"dpl_{project}_prod", "feat-a", target="production", sha="sha-new"),
+            dep(f"dpl_{project}_other", "feat-b", sha="sha-new"),
             dep(f"dpl_{project}_a", "feat-a"),
-        ]}
+        ]
+        if mode == "newlisted":
+            # The new push's own build is listed, newest first.
+            deps.insert(0, dep(f"dpl_{project}_a2", "feat-a", sha="sha-new"))
+        body = {"deployments": deps}
 elif path.endswith("/v13/deployments"):
     req = json.loads(data)
     with open(log_path, "a") as log:
@@ -142,7 +159,7 @@ expect_bodies() { # label, expected compact JSON lines...
   shift
   expected="$(printf '%s\n' "$@" | sed '/^$/d' | jq -cS . | sort)"
   if [ "$(bodies)" = "$expected" ]; then ok
-  else bad "${label}: expected bodies [$(echo $expected)], got [$(bodies | tr '\n' ' ')]"
+  else bad "${label}: expected bodies [$(printf '%s' "$expected" | tr '\n' ' ')], got [$(bodies | tr '\n' ' ')]"
   fi
 }
 
@@ -190,6 +207,36 @@ if grep -q "/v6/deployments\|/v13/deployments" "$log"; then
   bad "SKIP_REDEPLOY still talked to the deployments API"
 else ok
 fi
+
+run unchanged STUB_MODE=envpresent
+expect_exit 0 "env unchanged"
+expect_bodies "env unchanged (a plain push): no redeploy sent"
+if grep -q "/v6/deployments" "$log"; then
+  bad "env unchanged still listed deployments"
+else ok
+fi
+expect_out "env unchanged says why it skipped" "not redeploying"
+
+run forced STUB_MODE=envpresent FORCE_REDEPLOY=1
+expect_bodies "FORCE_REDEPLOY redeploys even when the env did not change" \
+  '{"deploymentId":"dpl_prj1_a","name":"prj1-app"}' \
+  '{"deploymentId":"dpl_prj2_a","name":"prj2-app"}'
+
+run newbranch STUB_MODE=newbranch
+expect_exit 0 "new Neon branch"
+expect_bodies "new Neon branch redeploys, even when env rows existed" \
+  '{"deploymentId":"dpl_prj1_a","name":"prj1-app"}' \
+  '{"deploymentId":"dpl_prj2_a","name":"prj2-app"}'
+
+run shamissing HEAD_SHA=sha-new
+expect_exit 0 "HEAD_SHA not listed yet"
+expect_bodies "HEAD_SHA not listed yet: the previous commit's preview is not redeployed"
+expect_out "HEAD_SHA not listed yet says why" "no existing preview deployment for feat-a at sha-new"
+
+run shalisted STUB_MODE=newlisted HEAD_SHA=sha-new
+expect_bodies "HEAD_SHA listed: exactly that commit's preview is redeployed" \
+  '{"deploymentId":"dpl_prj1_a2","name":"prj1-app"}' \
+  '{"deploymentId":"dpl_prj2_a2","name":"prj2-app"}'
 
 echo "neon-preview-env: ${pass} passed, ${fail} failed"
 [ "$fail" -eq 0 ]

@@ -1,7 +1,7 @@
 <!--
 TITLE: Conventional Commits with a workspace scope — see CONTRIBUTING.md.
     type(scope): imperative subject, lowercase, no full stop, <=72 chars
-Scopes: web · org · suppliers · core · db · ui · auth · types · e2e · repo
+Scopes: web · org · suppliers · core · db · ui · auth · types · geo · e2e · repo
 Template: database — any schema.ts change / generated migration.
   Also ships new behaviour → use the feature template and add this template's
   Generator path, Database rows and migration Testing rows to it.

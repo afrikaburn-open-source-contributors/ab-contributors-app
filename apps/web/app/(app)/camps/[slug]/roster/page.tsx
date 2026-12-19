@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
-import { ArrowLeft, Download, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Users } from "lucide-react";
 import {
   isRosterFiltered,
   ROSTER_QUERY_MAX,
   rosterFilterQuery,
+  CAMP_STATS_GROUP_KINDS,
   rosterRoleParam,
   type CampRosterStats,
 } from "@quagga/core";
@@ -26,7 +27,9 @@ import { loadCampRoster } from "@/lib/roster-store";
 import { PreviewNotice } from "@/components/preview-notice";
 import { RosterFilters } from "@/components/roster/roster-filters";
 import { RosterTable } from "@/components/roster/roster-table";
+import { loadRosterMemberRecords } from "@/lib/member-records-store";
 import { archiveMemberAction, restoreMemberAction } from "../actions";
+import { dismissDuplicateAction } from "../member-records-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +54,14 @@ function firstParam(value: string | string[] | undefined): string {
   return (typeof value === "string" ? value : value?.[0]) ?? "";
 }
 
-function StatsCard({ stats }: { stats: CampRosterStats }) {
+function StatsCard({
+  stats,
+  allStatsHref,
+}: {
+  stats: CampRosterStats;
+  /** The full stats page — theme camps only (the page refuses the rest). */
+  allStatsHref: string | null;
+}) {
   const tiles: { label: string; value: string; hint?: string }[] = [
     { label: "Members", value: String(stats.total) },
     { label: "New", value: String(stats.newcomers), hint: "First burn" },
@@ -86,7 +96,20 @@ function StatsCard({ stats }: { stats: CampRosterStats }) {
   return (
     <Card data-testid="camp-stats">
       <CardHeader>
-        <CardTitle className="text-base">Camp at a glance</CardTitle>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <CardTitle className="text-base">Camp at a glance</CardTitle>
+          {/* The stats page shares this page's audience (canViewCampRoster),
+              so a viewer here may open it; it re-checks on the request. */}
+          {allStatsHref && (
+            <Link
+              href={allStatsHref}
+              className="inline-flex items-center gap-1 rounded-sm text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              All statistics
+              <ArrowRight className="h-4 w-4 text-accent" aria-hidden />
+            </Link>
+          )}
+        </div>
         <CardDescription>
           Totals for the whole camp this edition — never a per-person list.
         </CardDescription>
@@ -140,12 +163,21 @@ export default async function CampRosterPage({
 
   await enforceGate(viewer.id);
 
-  const result = await loadCampRoster({
-    slug: parsed.data.slug,
-    viewerUserId: viewer.id,
-    editionId: edition.id,
-    searchParams: query,
-  });
+  const [result, records] = await Promise.all([
+    loadCampRoster({
+      slug: parsed.data.slug,
+      viewerUserId: viewer.id,
+      editionId: edition.id,
+      searchParams: query,
+    }),
+    // Member records (source canvas frame R2): note COUNTS for note people, duplicate
+    // hints for roster viewers — each part decided by @quagga/core in the
+    // store before its rows are read; a part the viewer may not see is null.
+    loadRosterMemberRecords({
+      slug: parsed.data.slug,
+      viewerUserId: viewer.id,
+    }),
+  ]);
   if (!result) notFound();
 
   const { camp, roster, stats, filter, roleOptions, actions } = result;
@@ -181,7 +213,14 @@ export default async function CampRosterPage({
         </Button>
       </div>
 
-      <StatsCard stats={stats} />
+      <StatsCard
+        stats={stats}
+        allStatsHref={
+          CAMP_STATS_GROUP_KINDS.includes(camp.kind)
+            ? `/camps/${camp.slug}/stats`
+            : null
+        }
+      />
 
       <RosterFilters
         initial={{
@@ -223,6 +262,16 @@ export default async function CampRosterPage({
           rows={roster.rows}
           label={former ? "Former members" : "Camp roster"}
           former={former}
+          records={
+            records
+              ? {
+                  slug: camp.slug,
+                  noteCounts: records.noteCounts,
+                  duplicates: records.duplicates,
+                  dismiss: dismissDuplicateAction,
+                }
+              : undefined
+          }
           actions={{
             slug: camp.slug,
             byMembership: actions,

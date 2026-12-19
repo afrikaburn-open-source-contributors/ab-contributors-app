@@ -4,22 +4,26 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import {
   canRedeemInviteAs,
+  canRestoreMember,
   inviteRejectionMessage,
   MEMBER_RESTORE_AUDIT_ACTION,
   type InviteLike,
+  type MemberArchiveRefusal,
 } from "@quagga/core";
-import type { InviteKind } from "@quagga/types";
+import type { InviteKind, MembershipRole } from "@quagga/types";
 import { activeMembership } from "@quagga/db";
+import { removeFromCampTeams } from "./camp-teams-store";
 import { db, schema, withTransaction, type Tx } from "./db";
 import {
   getViewerRole,
   ensureMembershipWithRefCode,
-  isFormerMember,
+  formerMembershipRole,
 } from "./groups-store";
 import {
   clearShiftsOnRestore,
   dropRoleAssignmentsOnRestore,
 } from "./member-archive-store";
+import { getMemberPermissions } from "./roles-store";
 
 export interface InviteRow {
   id: string;
@@ -241,11 +245,14 @@ export async function redeemInvite(
   const currentRole = await getViewerRole(userId, invite.groupId);
   // A FORMER member (CDB-036) reads as not a member above, so their invite
   // proceeds — and `ensureMembershipWithRefCode` restores their archived row
-  // rather than creating a second one. This read only gates the
-  // own-invite refusal below; whether a restore HAPPENED (and so the role
-  // drop and the audit) is decided inside the transaction, from the write.
-  const restoringFormer =
-    currentRole === null && (await isFormerMember(userId, invite.groupId));
+  // rather than creating a second one. This read only gates the restore
+  // checks below; whether a restore HAPPENED (and so the role drop and the
+  // audit) is decided inside the transaction, from the write.
+  const formerRole =
+    currentRole === null
+      ? await formerMembershipRole(userId, invite.groupId)
+      : null;
+  const restoringFormer = formerRole !== null;
   const check = canRedeemInviteAs(
     {
       kind: invite.kind,
@@ -273,6 +280,25 @@ export async function redeemInvite(
   // with standing in the camp chose to send it.
   if (restoringFormer && invite.createdByUserId === userId) {
     return { ok: false, error: OWN_INVITE_AFTER_ARCHIVE };
+  }
+
+  // Redeeming is a RESTORE for a former member, so it answers to the same
+  // rule as the roster's Restore button (@quagga/core `canRestoreMember`),
+  // with the invite's CREATOR as the actor: the person who chose to send the
+  // link must still be able to restore this person today. A lead's link
+  // brings back a former member or co-lead; a co-lead's link cannot bring
+  // back a co-lead; a link from someone who has since lost manage_members,
+  // or left or been archived themselves, restores nobody (#70).
+  if (formerRole !== null) {
+    const refusal = await restoreByInviteRefusal({
+      groupId: invite.groupId,
+      creatorUserId: invite.createdByUserId,
+      userId,
+      formerRole,
+    });
+    if (refusal) {
+      return { ok: false, error: restoreByInviteRefusalMessage(refusal) };
+    }
   }
 
   const group = await groupNameAndSlug(invite.groupId);
@@ -303,6 +329,38 @@ export async function redeemInvite(
     }
     throw err;
   }
+}
+
+/**
+ * Why the invite's creator may not restore this former member, or null when
+ * they may. The facts are loaded from the database: the creator's CURRENT
+ * permission membership of the camp and the role the redeemer held when
+ * archived. An invite whose creator is unknown (account gone) restores nobody.
+ */
+async function restoreByInviteRefusal(input: {
+  groupId: string;
+  creatorUserId: string | null;
+  userId: string;
+  formerRole: MembershipRole;
+}): Promise<MemberArchiveRefusal | null> {
+  if (!input.creatorUserId) return "no_permission";
+  const membership = await getMemberPermissions(
+    input.groupId,
+    input.creatorUserId,
+  );
+  const decision = canRestoreMember(
+    { userId: input.creatorUserId, membership },
+    { userId: input.userId, role: input.formerRole, archived: true },
+  );
+  return decision.ok ? null : decision.reason;
+}
+
+/** What a refused restore-by-invite tells the REDEEMER — the person being
+ * restored, not the actor, so the roster's actor-facing wording won't do. */
+function restoreByInviteRefusalMessage(reason: MemberArchiveRefusal): string {
+  return reason === "needs_lead"
+    ? "Only the camp lead can bring a former co-lead back — ask the camp lead for a new invite."
+    : "This invite can't bring you back into this camp — ask a camp lead for a new one.";
 }
 
 const OWN_INVITE_AFTER_ARCHIVE =
@@ -462,6 +520,9 @@ async function redeemInTransaction(
     });
     // …and with no camp shifts: nothing left over from before (epic #57).
     await clearShiftsOnRestore(tx, { userId, groupId: invite.groupId });
+    // …and on no camp team (docs/specifications/14-camp-teams-and-team-chat.md): a team row that raced
+    // the archive would otherwise come back with its chat.
+    await removeFromCampTeams(tx, { userId, groupId: invite.groupId });
     await tx.insert(schema.auditEvents).values({
       actorId: userId,
       action: MEMBER_RESTORE_AUDIT_ACTION,

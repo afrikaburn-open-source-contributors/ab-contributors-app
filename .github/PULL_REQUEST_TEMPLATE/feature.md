@@ -1,7 +1,7 @@
 <!--
 TITLE: Conventional Commits with a workspace scope — see CONTRIBUTING.md.
     type(scope): imperative subject, lowercase, no full stop, <=72 chars
-Scopes: web · org · suppliers · core · db · ui · auth · types · e2e · repo
+Scopes: web · org · suppliers · core · db · ui · auth · types · geo · e2e · repo
 Template: feature — new user-visible behaviour.
 Prove: product alignment (Implements) and who is affected.
 Requirements: Implements only. Wrong template if Exempt or Modifies (use chore/fix or docs).
