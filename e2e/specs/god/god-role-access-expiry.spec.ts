@@ -41,6 +41,8 @@ test.describe("system manager · access expiry on org role assignments", () => {
     // <table> AND the mobile cards, and `.first()` alone is the display:none
     // one at 360px. The toHaveCount(0) absences still count both copies.
     // Present first: the row has rendered its resolved grants…
+    // Visible copy only: the accounts list renders a md+ table AND a mobile
+    // card, so the first match is hidden at 360.
     await expect(
       orgPage
         .getByText(/can permanently destroy records/i)

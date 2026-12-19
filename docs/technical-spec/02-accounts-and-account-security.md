@@ -16,20 +16,26 @@ SP 800-63B-4 and OWASP authentication guidance.
 
 | Requirements §                   | IDs                                                                     | Status  | Notes                                                                                                                              |
 | ---------------------------- | ----------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| §19 Permissions and security | SEC-013 (POPIA-compliant processing), SEC-020 (data-retention controls) | ✅ / 🚧 | Lawful purpose documented on the schema; account deletion is scheduled, ID-document purge is written but has no caller (see Drift) |
+| §19 Permissions and security | SEC-013 (POPIA-compliant processing), SEC-020 (data-retention controls) | ✅ / 🚧 | Lawful purpose documented on the schema; account deletion sweep and ID-document purge are built (`/api/account/deletion-sweep`, `/api/account/id-retention-sweep`) but not scheduled yet, see #78 (see Drift) |
 | §4 Camper database           | CDB-002 (contact details self-managed)                                  | ✅      | Extends the self-owned Burner Bio model — see [`03-burner-bio-and-profiles.md`](03-burner-bio-and-profiles.md)                     |
 
 ## Drift
 
-> ⚠️ **SEC-020 — partial, correctly.** Account deletion is scheduled (14-day
-> grace, `apps/web/vercel.json` cron). ID/passport purge
-> (`packages/core/src/id-retention.ts`) is a pure, tested rule with **no
-> caller anywhere in the codebase** — nothing invokes `buildIdPurgePatch()`
-> on a schedule, so ID ciphertext accumulates one row per user per edition
-> with no automated removal. This is a known, deliberately accepted gap
-> (`docs/roadmap.md` records the reasoning) rather than an oversight — but it
-> means "bounded retention" is a rule that exists in code, not a behaviour
-> the running system exhibits yet.
+> ⚠️ **SEC-020 — partial: built, not scheduled yet.** Account deletion (14-day
+> grace) is applied by `/api/account/deletion-sweep`. ID/passport purge is
+> built: the pure rule (`packages/core/src/id-retention.ts`) is applied by
+> `sweepExpiredIdDocuments` behind `/api/account/id-retention-sweep`.
+> **Nothing calls either route, or `/api/messages/expiry-sweep`, on a timer.**
+> `apps/web/vercel.json` registers no cron. A daily GitHub Actions schedule is
+> tracked in #78, and production has not set `ACCOUNT_SWEEP_SECRET` yet (#63).
+> Until both land, due deletions and expired ID numbers are erased only when an
+> operator POSTs to the route with `Authorization: Bearer
+> $ACCOUNT_SWEEP_SECRET`. All three erasure routes take that one secret only
+> (`apps/web/lib/sweep-auth.ts`): unset → 503, wrong or missing bearer → 401,
+> never a 2xx unless the sweep ran. Once #78 runs, each run's log and the
+> purge's `bio.id_retention_purge` audit row are the evidence; until then
+> "bounded retention" is a behaviour the code performs, not one observed in
+> production.
 
 ## What we run
 
@@ -119,9 +125,10 @@ private (hard-locked, never public), AES-256-GCM encrypted at rest, used for
 nothing else — the lawful basis that makes the collection POPIA-defensible.
 
 The retention rule (`packages/core/src/id-retention.ts`) ages an edition's ID
-data out `ID_RETENTION_GRACE_DAYS` (30) after its end date, and
+data out `ID_RETENTION_GRACE_DAYS` (30) after its end date — never for the
+active edition (`editions.is_active`), whatever its end date says — and
 `identifyPurgeableIdBios` computes which rows qualify. As noted in Drift
-above, nothing schedules the purge yet.
+above, the purge route exists but nothing schedules it yet (#78).
 
 ## Security events log
 
@@ -143,7 +150,8 @@ sanitization-purged tables (erased with the account).
    carry a Delete tab that states what that app loses and deep-links across.
 3. **Email change is offered on `apps/web` only**, for the same reason.
 4. **The sweeper never runs unauthenticated and never in a build** —
-   `POST /api/account/deletion-sweep` refuses without `ACCOUNT_SWEEP_SECRET`.
+   `/api/account/deletion-sweep` answers 503 without `ACCOUNT_SWEEP_SECRET`
+   and 401 to any caller that does not present it, GET and POST alike.
 
 ## Where these rules live
 

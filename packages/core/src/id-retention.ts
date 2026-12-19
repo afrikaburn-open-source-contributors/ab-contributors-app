@@ -9,8 +9,8 @@
 //
 // PURITY CONTRACT (as with the rest of @quagga/core): no I/O, no env, no DB, no
 // crypto. This module owns the RULE — which editions' ID data has aged out, and
-// what a purge patch looks like — so a scheduled purge job (a LATER task) has one
-// tested implementation to apply. Nothing here reads or writes the database; the
+// what a purge patch looks like — so the purge job
+// (apps/web/lib/id-retention-sweep.ts) has one tested implementation to apply. Nothing here reads or writes the database; the
 // job supplies rows and applies the returned patch.
 
 /** An edition, reduced to what the retention rule needs. `endDate` is the ISO
@@ -19,6 +19,9 @@ export interface RetentionEdition {
   id: string;
   /** `editions.end_date` — ISO date string (YYYY-MM-DD). */
   endDate: string;
+  /** `editions.is_active`. REQUIRED, not optional, so no caller can forget to
+   * load it: an active edition is never purgeable, whatever its `endDate` says. */
+  isActive: boolean;
 }
 
 /** A bio row, reduced to what the retention rule needs. */
@@ -60,12 +63,20 @@ export function idRetentionExpiresAt(
  * Whether an edition's ID retention window has elapsed as of `now` (i.e. its ID
  * data is purgeable). False for a malformed end date — never purge on ambiguous
  * input.
+ *
+ * False for the ACTIVE edition, whatever its `endDate` says. The live edition is
+ * the one whose gate has not happened yet, so its ID data still has its purpose.
+ * A typo in its `end_date` (2026 for 2027) would otherwise make every current
+ * SA ID and passport purgeable 30 days later, irreversibly. The flag is the
+ * operator's explicit statement of which edition is live; the date is data
+ * entry. When they disagree, keep the data.
  */
 export function isIdRetentionExpired(
   edition: RetentionEdition,
   now: Date,
   graceDays: number = ID_RETENTION_GRACE_DAYS,
 ): boolean {
+  if (edition.isActive) return false;
   const expiresAt = idRetentionExpiresAt(edition, graceDays).getTime();
   if (Number.isNaN(expiresAt)) return false;
   return now.getTime() > expiresAt;
@@ -96,8 +107,9 @@ export interface PurgeableIdBio {
 /**
  * Identify the bios whose ID data is purgeable: those belonging to an edition
  * whose retention window has elapsed AND that still hold ID data. Pure — the
- * caller (a later scheduled job) selects the rows, calls this, and applies
- * `buildIdPurgePatch()` to each returned `bioId`.
+ * caller (`sweepExpiredIdDocuments` in apps/web/lib/id-retention-sweep.ts)
+ * selects the rows, calls this, and applies `buildIdPurgePatch()` to each
+ * returned `bioId`.
  *
  * An edition present in `bios` but absent from `editions` is treated as UNKNOWN
  * and its bios are left alone (never purge without a confirmed expired edition).

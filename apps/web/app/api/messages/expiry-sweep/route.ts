@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 
 import { sweepExpiredMessages } from "@/lib/messages-store";
 import { isDatabaseConfigured } from "@/lib/config";
+import { refuseSweepRequest } from "@/lib/sweep-auth";
 
 // The disappearing-messages sweep (epic #69). HARD-deletes every direct
 // message whose own `expires_at` has passed (the timer the participants
@@ -13,46 +13,18 @@ import { isDatabaseConfigured } from "@/lib/config";
 // The read path already filters `expires_at > now()`, so nothing expired is
 // ever SHOWN between runs; this is what makes "deleted" true on disk too.
 //
-// SHAPE COPIED FROM `../../account/id-retention-sweep`: a route rather than a
-// build step; bearer auth compared in constant time; GET for Vercel Cron
-// (which injects CRON_SECRET), POST for an operator; an unauthenticated GET
-// reports status and deletes nothing, and touches no database; a failure
+// SHAPE SHARED WITH `../../account/deletion-sweep` and
+// `../../account/id-retention-sweep`: a route rather than a build step, and the
+// one auth rule in `@/lib/sweep-auth` — `ACCOUNT_SWEEP_SECRET` required, 503
+// when it is unset, 401 for any other caller, GET and POST alike. A failure
 // answers 500 so the scheduler's alerting sees it.
 //
-// ONE DIFFERENCE, on purpose: it runs when EITHER `ACCOUNT_SWEEP_SECRET` or
-// `CRON_SECRET` is configured. The other sweeps refuse without the account
-// secret because they erase things a person has not asked to lose; this one
-// erases exactly what the participants asked to lose, so a deployment that
-// only wired Vercel Cron should not quietly keep messages past their timer.
+// NOT SCHEDULED YET. Nothing calls this route on a timer; #78 tracks a daily
+// GitHub Actions job that will POST to it with `ACCOUNT_SWEEP_SECRET`.
 
 export const dynamic = "force-dynamic";
 
 const JOB = "messages.expiry_sweep";
-
-function presentedToken(request: NextRequest): string {
-  const header = request.headers.get("authorization") ?? "";
-  return header.startsWith("Bearer ") ? header.slice(7) : "";
-}
-
-function tokenMatches(presented: string, secret: string | undefined): boolean {
-  if (!secret) return false;
-  const a = Buffer.from(presented);
-  const b = Buffer.from(secret);
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
-function sweepEnabled(): boolean {
-  return Boolean(process.env.ACCOUNT_SWEEP_SECRET || process.env.CRON_SECRET);
-}
-
-function authorisedToSweep(request: NextRequest): boolean {
-  const presented = presentedToken(request);
-  return (
-    tokenMatches(presented, process.env.ACCOUNT_SWEEP_SECRET) ||
-    tokenMatches(presented, process.env.CRON_SECRET)
-  );
-}
 
 async function runSweep(): Promise<NextResponse> {
   if (!isDatabaseConfigured()) {
@@ -75,35 +47,16 @@ async function runSweep(): Promise<NextResponse> {
   }
 }
 
-const DISABLED_RESPONSE = {
-  ok: false,
-  job: JOB,
-  status: "disabled",
-  message:
-    "Neither ACCOUNT_SWEEP_SECRET nor CRON_SECRET is set. Expired messages stay hidden from every read, but are not yet deleted from the database.",
-} as const;
+const DISABLED_MESSAGE =
+  "ACCOUNT_SWEEP_SECRET is not set. Expired messages stay hidden from every read, but are not deleted from the database.";
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  if (!sweepEnabled()) {
-    return NextResponse.json(DISABLED_RESPONSE, { status: 503 });
-  }
-  if (!authorisedToSweep(request)) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorised" },
-      { status: 401 },
-    );
-  }
+  const refused = refuseSweepRequest(request, JOB, DISABLED_MESSAGE);
+  if (refused) return refused;
   return runSweep();
 }
 
+/** GET follows the same rule as POST: no status page that reads as healthy. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (sweepEnabled() && authorisedToSweep(request)) {
-    return runSweep();
-  }
-  return NextResponse.json({
-    ok: true,
-    job: JOB,
-    enabled: sweepEnabled(),
-    method: "POST with `Authorization: Bearer $CRON_SECRET`",
-  });
+  return POST(request);
 }

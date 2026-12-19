@@ -39,7 +39,7 @@ structurally rather than by convention.
 auth, `timingSafeEqual`).
 
 **Built but dormant, on two counts.** No Vercel Cron entry points at this
-route (`apps/web/vercel.json` lists only the deletion sweep) — by decision,
+route (`apps/web/vercel.json` registers no cron at all) — by decision,
 not oversight, pending a scheduler being wired. Separately,
 `editions.registration_closes_at` is never set by the seed data, so
 `dueReminderMilestone` returns `null` unconditionally regardless of the
@@ -50,9 +50,11 @@ reminder system.
 
 `POST /api/account/deletion-sweep` — see
 [`02-accounts-and-account-security.md`](02-accounts-and-account-security.md)
-for the full account-deletion flow. This route is the one job actually
-wired to a Vercel Cron entry (`apps/web/vercel.json`, 03:00 daily) and
-requires `ACCOUNT_SWEEP_SECRET`.
+for the full account-deletion flow. It shares one auth rule with the ID purge
+and the messages expiry sweep (`apps/web/lib/sweep-auth.ts`):
+`ACCOUNT_SWEEP_SECRET` only, 503 when unset, 401 otherwise. **Not scheduled
+yet:** `apps/web/vercel.json` registers no cron, and a daily GitHub Actions
+job is tracked in #78.
 
 ## Invariants and tests
 
