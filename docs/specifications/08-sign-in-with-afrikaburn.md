@@ -465,11 +465,10 @@ This Spec cannot move to `approved` until all of these are done:
    decision record (who decided, and how it reached us).
 4. **The open design questions are settled** in review, and this Spec is
    amended to match.
-5. **An `ENG-` decision is recorded** in
-   [`docs/engineering-decisions/`](../engineering-decisions/README.md):
-   Better Auth stays the session layer, with AfrikaBurn as a sign-in
-   provider. The [research notes](../technical-spec/22-afrikaburn-tmi-identity-research.md)
-   leave that choice to an engineering decision.
+5. ~~**An `ENG-` decision is recorded.**~~ Done:
+   [ENG-015](../engineering-decisions/decision-015-better-auth-stays-session-layer-afrikaburn-sign-in-provider.md)
+   records that Better Auth stays the session layer, with AfrikaBurn as a
+   sign-in provider.
 
 ## Questions for AfrikaBurn IT
 
