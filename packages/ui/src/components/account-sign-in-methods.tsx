@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Fingerprint, KeyRound } from "lucide-react";
+import { Fingerprint, KeyRound, Tent } from "lucide-react";
+import { AFRIKABURN_CONNECT_NOTE } from "@quagga/core";
 import { Badge } from "@quagga/ui/components/badge";
 import { Button } from "@quagga/ui/components/button";
 import {
@@ -11,7 +12,7 @@ import {
 } from "@quagga/ui/components/account-change-password";
 
 // Sign-in methods list (canvas SjInE §"Sign-in methods"), shared by all three
-// apps: password, Google, passkeys.
+// apps: password, AfrikaBurn (when configured, Spec 08), Google, passkeys.
 //
 // What is REAL here and what is not, per the capability probe:
 //  • Password change — SUPPORTED. The inline form genuinely changes it.
@@ -27,6 +28,19 @@ import {
 // The last-method rule is shown as a note AND enforced server-side in
 // @quagga/core (`canUnlinkSignInMethod`, `assessDeletionEligibility`) — this
 // list is not the security boundary.
+
+/**
+ * Sign in with AfrikaBurn's row (Spec 08). Present only when the provider is
+ * configured; the app leaves it undefined otherwise and no row renders.
+ */
+export interface AfrikaBurnMethodProps {
+  linked: boolean;
+  /** Start the connect round trip. Resolves an error to show, or null when
+   * the browser is on its way to AfrikaBurn. */
+  onConnect: () => Promise<string | null>;
+  /** Disconnect. Resolves a message and whether it worked. */
+  onDisconnect: () => Promise<{ ok: boolean; message: string }>;
+}
 
 export interface SignInMethodsProps {
   hasPassword: boolean;
@@ -52,6 +66,104 @@ export interface SignInMethodsProps {
     revokeOtherSessions: boolean;
   }) => Promise<ChangePasswordResult>;
   onChanged?: () => void;
+  /** Sign in with AfrikaBurn, when configured. */
+  afrikaBurn?: AfrikaBurnMethodProps;
+}
+
+function AfrikaBurnRow({
+  linked,
+  onConnect,
+  onDisconnect,
+  isLastMethod,
+  onChanged,
+}: AfrikaBurnMethodProps & {
+  isLastMethod: boolean;
+  onChanged?: (() => void) | undefined;
+}) {
+  const [pending, setPending] = React.useState(false);
+  const [message, setMessage] = React.useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  async function connect() {
+    setMessage(null);
+    setPending(true);
+    const error = await onConnect();
+    if (error) {
+      setMessage({ ok: false, text: error });
+      setPending(false);
+    }
+  }
+
+  async function disconnect() {
+    setMessage(null);
+    setPending(true);
+    const result = await onDisconnect();
+    setMessage({ ok: result.ok, text: result.message });
+    setPending(false);
+    if (result.ok) onChanged?.();
+  }
+
+  return (
+    <MethodRow
+      icon={<Tent className="h-4 w-4" />}
+      title="AfrikaBurn"
+      badge={
+        linked ? (
+          <Badge variant="success">Connected</Badge>
+        ) : (
+          <Badge variant="outline">Not connected</Badge>
+        )
+      }
+      detail={
+        linked ? (
+          <>You can sign in with your AfrikaBurn account.</>
+        ) : (
+          <>{AFRIKABURN_CONNECT_NOTE}</>
+        )
+      }
+      action={
+        linked ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={disconnect}
+            disabled={pending || isLastMethod}
+            title={
+              isLastMethod
+                ? "This is your only way to sign in. Add another method first."
+                : undefined
+            }
+          >
+            {pending ? "Disconnecting…" : "Disconnect"}
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={connect}
+            disabled={pending}
+          >
+            {pending ? "Redirecting…" : "Connect"}
+          </Button>
+        )
+      }
+    >
+      {message ? (
+        <p
+          role={message.ok ? "status" : "alert"}
+          className={
+            message.ok
+              ? "text-xs font-medium text-primary"
+              : "text-xs font-medium text-destructive"
+          }
+        >
+          {message.text}
+        </p>
+      ) : null}
+    </MethodRow>
+  );
 }
 
 function MethodRow({
@@ -103,6 +215,7 @@ export function AccountSignInMethods({
   assessPassword,
   onChangePassword,
   onChanged,
+  afrikaBurn,
 }: SignInMethodsProps) {
   const [changing, setChanging] = React.useState(false);
   const isLastMethod = methodCount <= 1;
@@ -166,6 +279,14 @@ export function AccountSignInMethods({
           </div>
         ) : null}
       </MethodRow>
+
+      {afrikaBurn ? (
+        <AfrikaBurnRow
+          {...afrikaBurn}
+          isLastMethod={isLastMethod}
+          onChanged={onChanged}
+        />
+      ) : null}
 
       <MethodRow
         icon={

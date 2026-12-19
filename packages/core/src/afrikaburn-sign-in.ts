@@ -12,6 +12,10 @@
 // Auth's `unable_to_create_session` and `unable_to_create_user`, falls back to
 // one plain message: a raw library code is never shown.
 
+/** Better Auth provider id for Sign in with AfrikaBurn, and the
+ * `account.provider_id` of every AfrikaBurn connection. */
+export const AFRIKABURN_PROVIDER_ID = "afrikaburn";
+
 /** The app route every AfrikaBurn sign-in and link failure lands on. */
 export const AFRIKABURN_ERROR_PATH = "/auth/afrikaburn-error";
 

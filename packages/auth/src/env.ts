@@ -271,9 +271,9 @@ export function isGoogleConfigured(env: AuthEnv): boolean {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 }
 
-/** Better Auth provider id for Sign in with AfrikaBurn (Spec 08). Also the
- * `account.provider_id` of every AfrikaBurn connection. */
-export const AFRIKABURN_PROVIDER_ID = "afrikaburn";
+/** Better Auth provider id for Sign in with AfrikaBurn (Spec 08). Defined
+ * in @quagga/core so the shared UI and the auth stack cannot disagree. */
+export { AFRIKABURN_PROVIDER_ID } from "@quagga/core";
 
 /** The resolved AfrikaBurn OIDC client, or null when it must stay off. */
 export interface AfrikaBurnOidcConfig {
