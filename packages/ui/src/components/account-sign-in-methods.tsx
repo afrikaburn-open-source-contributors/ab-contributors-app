@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Fingerprint, KeyRound, Tent } from "lucide-react";
 import { AFRIKABURN_CONNECT_NOTE } from "@quagga/core";
+import { useResetOnBackForward } from "@quagga/ui/components/afrikaburn-sign-in";
 import { Badge } from "@quagga/ui/components/badge";
 import { Button } from "@quagga/ui/components/button";
 import {
@@ -86,10 +87,17 @@ function AfrikaBurnRow({
     text: string;
   } | null>(null);
 
+  useResetOnBackForward(() => setPending(false));
+
   async function connect() {
     setMessage(null);
     setPending(true);
-    const error = await onConnect();
+    let error: string | null;
+    try {
+      error = await onConnect();
+    } catch {
+      error = "We couldn't start connecting AfrikaBurn. Try again in a moment.";
+    }
     if (error) {
       setMessage({ ok: false, text: error });
       setPending(false);
@@ -99,10 +107,18 @@ function AfrikaBurnRow({
   async function disconnect() {
     setMessage(null);
     setPending(true);
-    const result = await onDisconnect();
-    setMessage({ ok: result.ok, text: result.message });
-    setPending(false);
-    if (result.ok) onChanged?.();
+    try {
+      const result = await onDisconnect();
+      setMessage({ ok: result.ok, text: result.message });
+      if (result.ok) onChanged?.();
+    } catch {
+      setMessage({
+        ok: false,
+        text: "We couldn't disconnect AfrikaBurn. Try again in a moment.",
+      });
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -118,7 +134,17 @@ function AfrikaBurnRow({
       }
       detail={
         linked ? (
-          <>You can sign in with your AfrikaBurn account.</>
+          <>
+            You can sign in with your AfrikaBurn account. Disconnecting it also
+            signs you out on your other devices.
+            {isLastMethod ? (
+              <>
+                {" "}
+                It&rsquo;s your only way to sign in, so add another method
+                before disconnecting it.
+              </>
+            ) : null}
+          </>
         ) : (
           <>{AFRIKABURN_CONNECT_NOTE}</>
         )

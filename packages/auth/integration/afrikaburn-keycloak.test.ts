@@ -459,5 +459,34 @@ describe.skipIf(!reachable)(
       );
       expect(tables.user.some((u) => u.email === person.email)).toBe(false);
     });
+
+    it("refuses to finish a link that was started before the owner took the account back", async () => {
+      // A pre-claims an account with B's email through AfrikaBurn...
+      const person = await keycloakUser();
+      const { jar } = await signInWithAfrikaBurn(person.username);
+      const user = tables.user.find((u) => u.email === person.email);
+
+      // ...starts connecting AfrikaBurn again (fresh session, allowed) and
+      // gets as far as AfrikaBurn's redirect back, then waits.
+      const authorize = await start(jar, "/oauth2/link");
+      const held = await keycloakLogin(authorize, person.username, new Jar());
+
+      // B takes the account back: what the take-back does to these tables.
+      tables.account = tables.account.filter(
+        (a) => !(a.userId === user?.id && a.providerId === "afrikaburn"),
+      );
+      tables.session = tables.session.filter((s) => s.userId !== user?.id);
+      if (user) user.emailVerified = true;
+
+      // A finishes the held link. It must not reattach to B's confirmed account.
+      const landed = new URL(await callback(held, jar), APP);
+      expect(landed.pathname).toBe("/auth/afrikaburn-error");
+      expect(landed.searchParams.get("error")).toBe("link_session_ended");
+      expect(
+        tables.account.some(
+          (a) => a.userId === user?.id && a.providerId === "afrikaburn",
+        ),
+      ).toBe(false);
+    });
   },
 );

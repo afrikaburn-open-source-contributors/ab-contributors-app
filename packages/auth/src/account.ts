@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { createHttpDb, schema } from "@quagga/db";
 import {
-  AFRIKABURN_STALE_SESSION_CODE,
+  AFRIKABURN_STALE_DISCONNECT_CODE,
   canUnlinkSignInMethod,
   describeAfrikaBurnError,
   isSanitized,
@@ -537,6 +537,10 @@ export type DisconnectAfrikaBurnResult =
       ok: true;
       /** Cookies the app must hand back (see `parseSetCookies`). */
       headers: Headers | null;
+      /** Set when AfrikaBurn is disconnected but signing the other devices
+       * out failed: the disconnect still happened and must be recorded, and
+       * the person told what is left to do. */
+      warning?: string;
     }
   | { ok: false; reason: string };
 
@@ -579,10 +583,7 @@ export async function disconnectAfrikaBurn(
     if (code === "SESSION_NOT_FRESH") {
       return {
         ok: false,
-        reason: describeAfrikaBurnError(AFRIKABURN_STALE_SESSION_CODE).replace(
-          "connect",
-          "disconnect",
-        ),
+        reason: describeAfrikaBurnError(AFRIKABURN_STALE_DISCONNECT_CODE),
       };
     }
     return {
@@ -600,9 +601,12 @@ export async function disconnectAfrikaBurn(
     });
     return { ok: true, headers: result.headers ?? null };
   } catch {
+    // The connection is gone: report success so the caller records the
+    // event and refreshes, and carry the unfinished half as a warning.
     return {
-      ok: false,
-      reason:
+      ok: true,
+      headers: null,
+      warning:
         'AfrikaBurn is disconnected, but we couldn\'t sign your other devices out. Use "Sign out everywhere else" on the Security page.',
     };
   }

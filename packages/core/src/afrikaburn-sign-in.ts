@@ -30,6 +30,13 @@ export const AFRIKABURN_TWO_FACTOR_CODE = "two_factor_account";
 /** Our own error code for a connect attempt from a session that is too old. */
 export const AFRIKABURN_STALE_SESSION_CODE = "session_not_fresh";
 
+/** Our own code for a disconnect from a session that is too old. */
+export const AFRIKABURN_STALE_DISCONNECT_CODE = "session_not_fresh_disconnect";
+
+/** Our own error code for a connect whose session ended (or changed hands)
+ * between starting at AfrikaBurn and coming back. */
+export const AFRIKABURN_LINK_SESSION_ENDED_CODE = "link_session_ended";
+
 export const AFRIKABURN_FALLBACK_MESSAGE =
   "We couldn't sign you in with AfrikaBurn. Try again, or sign in another way.";
 
@@ -48,6 +55,10 @@ const MESSAGES: Readonly<Record<string, string>> = {
     "Your AfrikaBurn account didn't give us a name, so we couldn't create an account. Try again, or sign in another way.",
   [AFRIKABURN_TWO_FACTOR_CODE]:
     "Your account uses two-factor sign-in. Sign in with your password and code.",
+  [AFRIKABURN_STALE_DISCONNECT_CODE]:
+    "For your security, sign out and sign in again, then disconnect AfrikaBurn within 24 hours.",
+  [AFRIKABURN_LINK_SESSION_ENDED_CODE]:
+    "You were signed out before AfrikaBurn was connected, so nothing was connected. Sign in again, then connect AfrikaBurn.",
   access_denied:
     "You cancelled signing in with AfrikaBurn. Try again, or sign in another way.",
   [AFRIKABURN_STALE_SESSION_CODE]:

@@ -114,6 +114,12 @@ from the advisory lock in `db:migrate:deploy`, not from nominating one owner app
   SSO cookie/passkey scoping, each app behaves as its own origin),
   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PGCRYPTO_KEY`, `RESEND_API_KEY`,
   `GOD_EMAILS`, `BLOB_READ_WRITE_TOKEN` (web only, from a Vercel Blob store).
+- Sign in with AfrikaBurn (Spec 08), once AfrikaBurn IT issues a client:
+  `AFRIKABURN_OIDC_ISSUER`, `AFRIKABURN_OIDC_CLIENT_ID`,
+  `AFRIKABURN_OIDC_CLIENT_SECRET` on all three projects (the secret arrives
+  out of band). The button stays off without `RESEND_API_KEY`. Each app's
+  callback, registered with IT: `<BETTER_AUTH_URL>/api/auth/oauth2/callback/afrikaburn`.
+  Never set `AFRIKABURN_E2E_WITHOUT_EMAIL` on a deployment.
 - Env vars for the **in-app reporter** (all three projects; every one of them is
   optional and the app boots without them — see §4a).
 - **Never set `AUTH_RATE_LIMIT_WINDOW_SECONDS` / `AUTH_RATE_LIMIT_MAX` on a real
@@ -135,7 +141,7 @@ warning, but the GitHub account on it is yours.
 | Variable            | Effect when unset                                                                                                                                                                                                                                                                            |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GITHUB_TOKEN`      | The reporter is not offered at all: no corner button, and the Account page says reporting is switched off rather than taking a report it cannot file. Fine-grained PAT, **Issues: read and write**, scoped to the repository named by `GITHUB_REPO` (or the default below) and nothing else. |
-| `GITHUB_REPO`       | Defaults to `afrikaburn-open-source-contributors/ab-contributors-app`. `owner/repo`.                                                                                                                                                                                                                             |
+| `GITHUB_REPO`       | Defaults to `afrikaburn-open-source-contributors/ab-contributors-app`. `owner/repo`.                                                                                                                                                                                                         |
 | `ANTHROPIC_API_KEY` | Reports are filed from a plain template instead of being restructured into title / steps / expected / actual. Nothing is lost.                                                                                                                                                               |
 | `GROQ_API_KEY`      | The microphone is hidden and the reporter is typing-only. Used for Whisper transcription only.                                                                                                                                                                                               |
 

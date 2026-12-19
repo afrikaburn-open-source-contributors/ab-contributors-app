@@ -62,6 +62,8 @@ interface FakeCtxInput {
   returned?: unknown;
   findUserByEmail?: ReturnType<typeof vi.fn>;
   findUserById?: ReturnType<typeof vi.fn>;
+  findVerificationValue?: ReturnType<typeof vi.fn>;
+  deleteVerificationByIdentifier?: ReturnType<typeof vi.fn>;
 }
 
 function ctx(input: FakeCtxInput): HookCtx {
@@ -77,6 +79,10 @@ function ctx(input: FakeCtxInput): HookCtx {
       internalAdapter: {
         findUserByEmail: input.findUserByEmail ?? vi.fn(async () => null),
         findUserById: input.findUserById ?? vi.fn(async () => null),
+        findVerificationValue:
+          input.findVerificationValue ?? vi.fn(async () => null),
+        deleteVerificationByIdentifier:
+          input.deleteVerificationByIdentifier ?? vi.fn(async () => undefined),
       },
     },
   } as unknown as HookCtx;
@@ -544,5 +550,99 @@ describe("afrikaBurnBeforeHook — provider errors on the callback", () => {
     expect(describeAfrikaBurnError("access_denied")).not.toBe(
       describeAfrikaBurnError("provider_error"),
     );
+  });
+});
+
+// A connect is checked when it STARTS, but Better Auth 1.6.25 finishes it
+// from the stored state alone. Proven against Keycloak: a pre-claimer who
+// held AfrikaBurn's redirect back until after the owner took the account
+// back got their AfrikaBurn login reattached to the now-confirmed account.
+// The callback therefore re-checks a connect against the live session.
+describe("afrikaBurnBeforeHook — a held connect is re-checked on the callback", () => {
+  const LINK_STATE = JSON.stringify({
+    callbackURL: "/account",
+    link: { userId: "u1", email: "b@example.com" },
+  });
+
+  function heldCallback(value: string | null) {
+    const findVerificationValue = vi.fn(async () =>
+      value === null ? null : { value },
+    );
+    const deleteVerificationByIdentifier = vi.fn(async () => undefined);
+    return {
+      c: ctx({
+        path: OAUTH2_CALLBACK_PATH,
+        params: { providerId: "afrikaburn" },
+        query: { code: "abc", state: "st-1" },
+        findVerificationValue,
+        deleteVerificationByIdentifier,
+      }),
+      findVerificationValue,
+      deleteVerificationByIdentifier,
+    };
+  }
+
+  it("refuses a connect whose session has ended, and spends the state", async () => {
+    getSessionFromCtx.mockResolvedValueOnce(null);
+    const h = heldCallback(LINK_STATE);
+    await expect(afrikaBurnBeforeHook(h.c)).rejects.toEqual({
+      redirectedTo: `${AFRIKABURN_ERROR_PATH}?error=link_session_ended`,
+    });
+    expect(h.findVerificationValue).toHaveBeenCalledWith("st-1");
+    expect(h.deleteVerificationByIdentifier).toHaveBeenCalledWith("st-1");
+    expect(getSessionFromCtx).toHaveBeenCalledWith(expect.anything(), {
+      disableCookieCache: true,
+    });
+  });
+
+  it("refuses a connect finished from another person's session", async () => {
+    getSessionFromCtx.mockResolvedValueOnce({
+      ...sessionCreated(60),
+      user: { id: "someone-else", twoFactorEnabled: false },
+    });
+    await expect(
+      afrikaBurnBeforeHook(heldCallback(LINK_STATE).c),
+    ).rejects.toEqual({
+      redirectedTo: `${AFRIKABURN_ERROR_PATH}?error=link_session_ended`,
+    });
+  });
+
+  it("refuses a connect finished from a session that is no longer fresh", async () => {
+    getSessionFromCtx.mockResolvedValueOnce(sessionCreated(DAY + 1));
+    await expect(
+      afrikaBurnBeforeHook(heldCallback(LINK_STATE).c),
+    ).rejects.toEqual({
+      redirectedTo: `${AFRIKABURN_ERROR_PATH}?error=${AFRIKABURN_STALE_SESSION_CODE}`,
+    });
+  });
+
+  it("refuses a connect once two-factor sign-in was turned on meanwhile", async () => {
+    getSessionFromCtx.mockResolvedValueOnce(sessionCreated(60, true));
+    await expect(
+      afrikaBurnBeforeHook(heldCallback(LINK_STATE).c),
+    ).rejects.toEqual({
+      redirectedTo: `${AFRIKABURN_ERROR_PATH}?error=${AFRIKABURN_TWO_FACTOR_CODE}`,
+    });
+  });
+
+  it("lets the same person finish their own connect", async () => {
+    getSessionFromCtx.mockResolvedValueOnce(sessionCreated(60));
+    const h = heldCallback(LINK_STATE);
+    await expect(afrikaBurnBeforeHook(h.c)).resolves.toBeUndefined();
+    expect(h.deleteVerificationByIdentifier).not.toHaveBeenCalled();
+  });
+
+  it("leaves a plain sign-in, a missing state and an unreadable state to the library", async () => {
+    getSessionFromCtx.mockClear();
+    for (const value of [
+      JSON.stringify({ callbackURL: "/" }),
+      null,
+      "not json",
+    ]) {
+      await expect(
+        afrikaBurnBeforeHook(heldCallback(value).c),
+      ).resolves.toBeUndefined();
+    }
+    expect(getSessionFromCtx).not.toHaveBeenCalled();
   });
 });

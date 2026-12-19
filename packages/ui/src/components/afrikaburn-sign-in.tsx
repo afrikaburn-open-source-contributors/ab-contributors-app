@@ -37,6 +37,24 @@ export interface AfrikaBurnLinkClient {
   };
 }
 
+/**
+ * Reset a "Redirecting…" state when the page comes back from the
+ * back/forward cache: the person pressed Back at AfrikaBurn, the page is
+ * restored exactly as it was left, and without this the button (and, for
+ * the sign-in form, the whole form) stays disabled.
+ */
+export function useResetOnBackForward(reset: () => void): void {
+  const latest = React.useRef(reset);
+  latest.current = reset;
+  React.useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) latest.current();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+}
+
 const START_FAILED =
   "We couldn't start signing in with AfrikaBurn. Try again in a moment.";
 
@@ -63,6 +81,11 @@ export function AfrikaBurnSignInButton({
 }) {
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  useResetOnBackForward(() => {
+    setPending(false);
+    onPendingChange?.(false);
+  });
 
   async function start() {
     setError(null);

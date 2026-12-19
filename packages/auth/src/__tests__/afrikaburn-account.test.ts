@@ -154,15 +154,17 @@ describe("disconnectAfrikaBurn", () => {
     expect(api.revokeOtherSessions).not.toHaveBeenCalled();
   });
 
-  it("says so when the connection is gone but other devices could not be signed out", async () => {
-    // Claiming success here would tell the person their account is clean
-    // while a session from the removed connection is still live.
+  it("reports the disconnect with a warning when other devices could not be signed out", async () => {
+    // The connection IS gone, so the caller must still record the event and
+    // refresh the row; the unfinished half travels as a warning, so nobody
+    // is told the account is clean while another session is still live.
     api.revokeOtherSessions.mockRejectedValue(new Error("db down"));
     const result = await disconnectAfrikaBurn(HEADERS);
-    expect(result.ok).toBe(false);
-    expect(result.ok === false && result.reason).toMatch(
+    expect(result.ok).toBe(true);
+    expect(result.ok === true && result.warning).toMatch(
       /couldn't sign your other devices out/,
     );
+    expect(result.ok === true && result.headers).toBeNull();
     expect(api.unlinkAccount).toHaveBeenCalled();
   });
 });

@@ -75,8 +75,12 @@ vi.mock("@quagga/db", async () => {
   return { ...actual, createHttpDb: () => fakeDb() };
 });
 
-const { endAllSessions, recordAuthSecurityEvent, removeWaysIn } =
-  await import("../afrikaburn-store");
+const {
+  endAllSessions,
+  pendingLinkPattern,
+  recordAuthSecurityEvent,
+  removeWaysIn,
+} = await import("../afrikaburn-store");
 
 const dialect = new PgDialect();
 function rendered(sql: unknown): { sql: string; params: unknown[] } {
@@ -121,11 +125,16 @@ describe("removeWaysIn", () => {
       getTableName(schema.passkey),
       getTableName(schema.twoFactor),
       getTableName(schema.session),
+      getTableName(schema.verification),
     ]);
-    // Every one of them scoped to this user alone.
-    for (const c of chains) {
+    // Every one of them scoped to this user alone: by id, or for the
+    // pending-connect state rows, by the user id inside the stored state.
+    for (const c of chains.slice(0, -1)) {
       expect(rendered(arg(c, "where")).params[0]).toBe("auth-1");
     }
+    expect(rendered(arg(chains.at(-1), "where")).params[0]).toBe(
+      '%"userId":"auth-1"%',
+    );
     const update = chains.find((c) => c[0]?.method === "update");
     expect(tableOf(update)).toBe(getTableName(schema.user));
     expect(arg(update, "set")).toEqual({ twoFactorEnabled: false });
@@ -281,5 +290,29 @@ describe("recordAuthSecurityEvent", () => {
       recordAuthSecurityEvent(undefined, "auth-1", null, KIND),
     ).resolves.toBe(false);
     expect(error.mock.calls.flat().join("\n")).toMatch(/plain string failure/);
+  });
+});
+
+// The take-back spends any connect still waiting at AfrikaBurn for this
+// user. Better Auth stores that state as JSON naming `link.userId`, so the
+// row is found by a LIKE on the stored value. A wildcard in the id must not
+// widen the match to another user's pending connect.
+describe("pendingLinkPattern", () => {
+  it("matches the user id as it appears in Better Auth's stored state", () => {
+    const stored = JSON.stringify({
+      callbackURL: "/account",
+      link: { userId: "abc123", email: "b@example.com" },
+    });
+    const pattern = pendingLinkPattern("abc123");
+    expect(pattern).toBe('%"userId":"abc123"%');
+    // Between the two % wildcards, the pattern must occur in the stored text.
+    expect(stored.includes(pattern.slice(1, -1))).toBe(true);
+    expect(stored.includes(pendingLinkPattern("abc12").slice(1, -1))).toBe(
+      false,
+    );
+  });
+
+  it("escapes LIKE wildcards in the id", () => {
+    expect(pendingLinkPattern("a_b%c")).toBe('%"userId":"a\\_b\\%c"%');
   });
 });

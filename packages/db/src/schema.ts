@@ -3744,9 +3744,10 @@ export const memberDuplicateDismissals = pgTable(
     userBId: uuid("user_b_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    dismissedByUserId: uuid("dismissed_by_user_id").references(() => users.id, {
-      onDelete: "set null",
-    }),
+    dismissedByUserId: uuid("dismissed_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
   },
   (d) => ({

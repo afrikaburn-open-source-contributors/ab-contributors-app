@@ -96,6 +96,12 @@ export function buildAuthOptions(
   // Sign in with AfrikaBurn (Spec 08, ENG-015). Null keeps every part of it
   // off: no provider, no hooks, no take-back, no button.
   const afrikaburn = resolveAfrikaBurnOidc(env);
+  // The take-back stays wired whenever an email provider exists, not only
+  // while AfrikaBurn is configured: switching the provider off (the rollback)
+  // must not let a pre-claimed account be confirmed with the pre-claimer's
+  // passkeys and two-factor still attached. On an ordinary unconfirmed
+  // account there is nothing attached, so it only ends stale sessions.
+  const takeBack = Boolean(afrikaburn) || emailProvider;
 
   const reclaimDeps: ReclaimDeps = {
     isInsideAccount: async (request, authUserId) => {
@@ -173,7 +179,7 @@ export function buildAuthOptions(
         // the email in 1.6.25, so a failure must not block the reset itself;
         // it must still sign every device out (revokeSessionsOnPasswordReset
         // runs only if this hook returns).
-        if (afrikaburn) {
+        if (takeBack) {
           try {
             await reclaimIfOutside(
               {
@@ -210,7 +216,7 @@ export function buildAuthOptions(
       // Spec 08 take-back: runs BEFORE the email is marked confirmed and
       // before autoSignInAfterVerification signs the clicker in. A throw
       // leaves the email unconfirmed.
-      ...(afrikaburn
+      ...(takeBack
         ? {
             beforeEmailVerification: async (
               user: { id: string; email: string; emailVerified: boolean },

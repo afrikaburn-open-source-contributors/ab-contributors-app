@@ -6,6 +6,8 @@ import {
   AFRIKABURN_ERROR_PATH,
   AFRIKABURN_FALLBACK_MESSAGE,
   AFRIKABURN_STALE_SESSION_CODE,
+  AFRIKABURN_STALE_DISCONNECT_CODE,
+  AFRIKABURN_LINK_SESSION_ENDED_CODE,
   AFRIKABURN_TWO_FACTOR_CODE,
   AFRIKABURN_UNCONFIRMED_ACCOUNT_CODE,
   describeAfrikaBurnError,
@@ -43,6 +45,9 @@ describe("describeAfrikaBurnError", () => {
       "name_is_missing",
       AFRIKABURN_TWO_FACTOR_CODE,
       AFRIKABURN_STALE_SESSION_CODE,
+      AFRIKABURN_STALE_DISCONNECT_CODE,
+      AFRIKABURN_LINK_SESSION_ENDED_CODE,
+      "access_denied",
     ];
     const messages = named.map(describeAfrikaBurnError);
     for (const [i, message] of messages.entries()) {
@@ -130,7 +135,9 @@ describe("the AfrikaBurn security events", () => {
     expect(titles).toEqual([
       "AfrikaBurn sign-in connected",
       "AfrikaBurn sign-in disconnected",
-      expect.stringMatching(/^Email confirmed from outside the account/),
+      expect.stringMatching(
+        /^Email proved from outside the account \(confirmation link or password reset\)/,
+      ),
     ]);
   });
 

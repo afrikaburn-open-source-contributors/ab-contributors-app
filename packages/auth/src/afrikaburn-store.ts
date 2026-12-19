@@ -1,7 +1,7 @@
 // Database side effects for Sign in with AfrikaBurn (Spec 08). Kept apart from
 // account.ts because config.ts needs them, and account.ts imports config.ts.
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { createHttpDb, schema } from "@quagga/db";
 import { isSanitized } from "@quagga/core";
 import type { SecurityEventLogKind } from "@quagga/types";
@@ -45,12 +45,28 @@ export async function removeWaysIn(authUserId: string): Promise<RemovedWaysIn> {
     .delete(schema.session)
     .where(eq(schema.session.userId, authUserId))
     .returning({ id: schema.session.id });
+  // Spend any connect still waiting at AfrikaBurn for this user: Better
+  // Auth keeps its OAuth state in `verification`, and a connect's state
+  // names the user it would attach to. The callback re-checks the session
+  // too (afrikaburn.ts refuseStaleLinkCompletion); this closes the window
+  // at the source.
+  await db
+    .delete(schema.verification)
+    .where(like(schema.verification.value, pendingLinkPattern(authUserId)));
   return {
     afrikaburnConnections: connections.length,
     passkeys: passkeys.length,
     twoFactor: twoFactorRows.length > 0 || flag?.enabled === true,
     sessions: sessions.length,
   };
+}
+
+/** A LIKE pattern matching a stored OAuth state whose `link.userId` is this
+ * user. Wildcards in the id are escaped, so it can only ever match more
+ * narrowly than intended, never another user's row by accident. */
+export function pendingLinkPattern(authUserId: string): string {
+  const escaped = JSON.stringify(authUserId).replace(/[\\%_]/g, "\\$&");
+  return `%"userId":${escaped}%`;
 }
 
 /** End every session on the account. Used as the fallback when a password

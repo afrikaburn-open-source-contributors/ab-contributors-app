@@ -28,7 +28,7 @@ export const SECURITY_EVENT_TITLES: Readonly<
   afrikaburn_connected: "AfrikaBurn sign-in connected",
   afrikaburn_disconnected: "AfrikaBurn sign-in disconnected",
   account_reclaimed:
-    "Email confirmed from outside the account: AfrikaBurn, passkeys and two-factor removed, every device signed out",
+    "Email proved from outside the account (confirmation link or password reset): AfrikaBurn, passkeys and two-factor removed, every device signed out",
 };
 
 /** The display title for a security event kind. */

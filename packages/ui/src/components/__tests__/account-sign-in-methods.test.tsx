@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import { AFRIKABURN_CONNECT_NOTE } from "@quagga/core";
 
 import { AccountSignInMethods } from "../account-sign-in-methods";
@@ -277,6 +283,69 @@ describe("the AfrikaBurn row (Spec 08)", () => {
     }) as HTMLButtonElement;
     expect(disconnect.disabled).toBe(true);
     expect(disconnect.getAttribute("title")).toMatch(/only way to sign in/);
+    // A title on a disabled button reaches no keyboard, touch or screen
+    // reader user, so the reason is also in the row's own text.
+    expect(
+      screen.getByText(/your only way to sign in, so add another method/),
+    ).toBeDefined();
+  });
+
+  it("says before the click that disconnecting signs other devices out", () => {
+    renderMethods({ methodCount: 2, afrikaBurn: afrikaBurn({ linked: true }) });
+    expect(
+      screen.getByText(/also signs you out on your other devices/),
+    ).toBeDefined();
+  });
+
+  it("recovers when the disconnect action itself rejects", async () => {
+    const onChanged = vi.fn();
+    renderMethods({
+      methodCount: 2,
+      onChanged,
+      afrikaBurn: afrikaBurn({
+        linked: true,
+        onDisconnect: vi.fn().mockRejectedValue(new Error("network")),
+      }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(
+      await screen.findByText(/couldn't disconnect AfrikaBurn/),
+    ).toBeDefined();
+    expect(
+      (screen.getByRole("button", { name: "Disconnect" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("recovers when the connect action itself rejects", async () => {
+    renderMethods({
+      afrikaBurn: afrikaBurn({
+        onConnect: vi.fn().mockRejectedValue(new Error("network")),
+      }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(await screen.findByText(/couldn't start connecting/)).toBeDefined();
+    expect(
+      (screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("resets Connect after Back restores the page from the cache", async () => {
+    renderMethods({
+      afrikaBurn: afrikaBurn({ onConnect: () => new Promise(() => {}) }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(
+      await screen.findByRole("button", { name: "Redirecting…" }),
+    ).toBeDefined();
+    const restored = new Event("pageshow") as PageTransitionEvent;
+    Object.defineProperty(restored, "persisted", { value: true });
+    act(() => {
+      window.dispatchEvent(restored);
+    });
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDefined();
   });
 
   it("enables Disconnect when another method remains", () => {

@@ -160,11 +160,10 @@ describe("the AfrikaBurn wiring switches on only when configured", () => {
     expect(hooks?.after).toBeTypeOf("function");
   });
 
-  it("installs no account hooks, no session before-hook and no take-back when off", () => {
+  it("installs no account hooks and no session before-hook when off", () => {
     const off = buildAuthOptions({ RESEND_API_KEY: "re_test" });
     expect("account" in off.databaseHooks).toBe(false);
     expect("before" in off.databaseHooks.session.create).toBe(false);
-    expect("beforeEmailVerification" in off.emailVerification).toBe(false);
     // The deletion-rescue hook is never gated on AfrikaBurn.
     expect(off.databaseHooks.session.create.after).toBeTypeOf("function");
     expect(configured().options.databaseHooks.session.create.after).toBeTypeOf(
@@ -484,9 +483,26 @@ describe("emailAndPassword.onPasswordReset runs the take-back", () => {
     expect(sendAuthEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("runs no take-back when AfrikaBurn is off", async () => {
+  // Switching AfrikaBurn off is the documented rollback. It must not let a
+  // pre-claimed account be confirmed with the pre-claimer's passkeys and
+  // two-factor still attached, so the take-back stays on wherever email is.
+  it("still runs the take-back when AfrikaBurn is off but email is on", async () => {
     await reset({ RESEND_API_KEY: "re_test" }, OWNER, REQUEST);
+    expect(store.removeWaysIn).toHaveBeenCalledWith(OWNER.id);
+  });
+
+  it("runs no take-back with neither AfrikaBurn nor an email provider", async () => {
+    await reset({}, OWNER, REQUEST);
     expect(store.removeWaysIn).not.toHaveBeenCalled();
     expect(sendAuthEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the verification take-back wired when AfrikaBurn is off but email is on", () => {
+    expect(
+      buildAuthOptions({ RESEND_API_KEY: "re_test" }).emailVerification,
+    ).toHaveProperty("beforeEmailVerification");
+    expect(buildAuthOptions({}).emailVerification).not.toHaveProperty(
+      "beforeEmailVerification",
+    );
   });
 });

@@ -479,6 +479,7 @@ export async function disconnectAfrikaBurn(): Promise<AccountActionResult> {
     revalidatePath("/account/security");
     return {
       message:
+        result.warning ??
         "AfrikaBurn is disconnected, and your other devices are signed out.",
     };
   });

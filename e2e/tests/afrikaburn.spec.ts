@@ -102,7 +102,7 @@ test.describe("Sign in with AfrikaBurn — local Keycloak", () => {
     await owner.goto(verificationLink(APP_URLS.web, person.email));
     await owner.goto("/account/security");
     await expect(
-      owner.getByText(/Email confirmed from outside the account/),
+      owner.getByText(/Email proved from outside the account/),
     ).toBeVisible();
     await owner.goto("/account");
     await expect(owner.getByText("Not connected").first()).toBeVisible();

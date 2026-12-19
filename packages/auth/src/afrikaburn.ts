@@ -38,6 +38,7 @@ import type { createAuthMiddleware } from "better-auth/api";
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import {
   AFRIKABURN_ERROR_PATH,
+  AFRIKABURN_LINK_SESSION_ENDED_CODE,
   AFRIKABURN_STALE_SESSION_CODE,
   AFRIKABURN_TWO_FACTOR_CODE,
   AFRIKABURN_UNCONFIRMED_ACCOUNT_CODE,
@@ -489,6 +490,7 @@ export async function afrikaBurnBeforeHook(ctx: HookCtx) {
         providerError === "access_denied" ? "access_denied" : "provider_error";
       throw ctx.redirect(`${AFRIKABURN_ERROR_PATH}?error=${shown}`);
     }
+    await refuseStaleLinkCompletion(ctx, query?.state);
     return;
   }
 
@@ -545,6 +547,63 @@ export async function afrikaBurnBeforeHook(ctx: HookCtx) {
     };
   }
   return;
+}
+
+/**
+ * A CONNECT is checked when it starts (`/oauth2/link`: fresh session, no
+ * two-factor), but Better Auth 1.6.25 finishes it from the stored state
+ * alone: the callback links the AfrikaBurn identity to `link.userId` without
+ * asking whether that person is still signed in. A pre-claimer could start a
+ * connect, take-back could remove their sessions and connection, and the
+ * held callback would then reattach their AfrikaBurn login to the owner's
+ * newly confirmed account (Spec 08 §"Pre-claimed accounts").
+ *
+ * So on the callback, when the stored state carries a link, the same checks
+ * run again against the request's live session, read from the database: the
+ * session must still exist, belong to `link.userId`, be fresh, and the user
+ * must not have two-factor on. Otherwise the state is spent and the person
+ * lands on our error route. The state row is only READ here; the library
+ * consumes it as usual when the checks pass.
+ */
+async function refuseStaleLinkCompletion(
+  ctx: HookCtx,
+  state: unknown,
+): Promise<void> {
+  if (typeof state !== "string" || state === "") return;
+  const row = await ctx.context.internalAdapter.findVerificationValue(state);
+  if (!row) return; // the library reports the missing state itself
+  let link: { userId?: unknown } | undefined;
+  try {
+    link = (JSON.parse(row.value) as { link?: { userId?: unknown } }).link;
+  } catch {
+    return; // not ours to judge; the library rejects unparseable state
+  }
+  if (!link) return; // a sign-in, not a connect
+
+  const refuse = async (code: string): Promise<never> => {
+    await ctx.context.internalAdapter
+      .deleteVerificationByIdentifier(state)
+      .catch(() => undefined);
+    throw ctx.redirect(`${AFRIKABURN_ERROR_PATH}?error=${code}`);
+  };
+
+  const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
+  if (!session?.session || session.user.id !== String(link.userId)) {
+    return refuse(AFRIKABURN_LINK_SESSION_ENDED_CODE);
+  }
+  const freshAge = ctx.context.sessionConfig.freshAge;
+  if (
+    freshAge !== 0 &&
+    Date.now() - new Date(session.session.createdAt).getTime() >=
+      freshAge * 1000
+  ) {
+    return refuse(AFRIKABURN_STALE_SESSION_CODE);
+  }
+  if (
+    (session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled
+  ) {
+    return refuse(AFRIKABURN_TWO_FACTOR_CODE);
+  }
 }
 
 /** True when the request is the AfrikaBurn OAuth callback. */

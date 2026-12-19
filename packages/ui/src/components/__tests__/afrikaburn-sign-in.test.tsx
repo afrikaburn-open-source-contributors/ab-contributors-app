@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import { AFRIKABURN_FALLBACK_MESSAGE } from "@quagga/core";
 
 import {
@@ -233,5 +239,46 @@ describe("AfrikaBurnErrorPanel", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       AFRIKABURN_FALLBACK_MESSAGE,
     );
+  });
+});
+
+// Back from AfrikaBurn restores the page from the back/forward cache exactly
+// as it was left: "Redirecting…" and, in the sign-in form, every other button
+// disabled. A `pageshow` with `persisted` resets both.
+describe("AfrikaBurnSignInButton after Back", () => {
+  it("resets itself and the surrounding form on a cache restore", async () => {
+    const onPendingChange = vi.fn();
+    render(
+      <AfrikaBurnSignInButton
+        client={signInClient(() => new Promise(() => {}))}
+        callbackURL="/"
+        onPendingChange={onPendingChange}
+      />,
+    );
+    fireEvent.click(button());
+    expect(await screen.findByText("Redirecting…")).toBeDefined();
+    const restored = new Event("pageshow") as PageTransitionEvent;
+    Object.defineProperty(restored, "persisted", { value: true });
+    act(() => {
+      window.dispatchEvent(restored);
+    });
+    expect(button().textContent).toBe("Continue with AfrikaBurn");
+    expect(button().disabled).toBe(false);
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("ignores an ordinary page show", async () => {
+    render(
+      <AfrikaBurnSignInButton
+        client={signInClient(() => new Promise(() => {}))}
+        callbackURL="/"
+      />,
+    );
+    fireEvent.click(button());
+    expect(await screen.findByText("Redirecting…")).toBeDefined();
+    act(() => {
+      window.dispatchEvent(new Event("pageshow"));
+    });
+    expect(button().textContent).toBe("Redirecting…");
   });
 });
