@@ -63,5 +63,29 @@ services:
     ports:
       - "4444:4444"
 
+  # A LOCAL stand-in for AfrikaBurn's TMI Identity (Keycloak), for Sign in
+  # with AfrikaBurn (Spec 08). Throwaway realm, synthetic users, a client
+  # secret that is not a secret. Never login.afrikaburn.net: we never test
+  # against a live deployment. Off by default (profile), so `up -d` for the
+  # database stack is unchanged:
+  #
+  #   docker compose -f docker-compose.local.yml --profile afrikaburn up -d keycloak
+  #
+  # Issuer: http://localhost:8085/realms/afrikaburn-test
+  # Admin console (local only): http://localhost:8085/admin  admin / admin
+  keycloak:
+    image: keycloak/keycloak:26.4
+    container_name: quagga-keycloak
+    profiles: ["afrikaburn"]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8085:8080"
+    volumes:
+      - ./e2e/keycloak:/opt/keycloak/data/import:ro
+
 volumes:
   quagga-pgdata:
