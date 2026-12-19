@@ -36,6 +36,10 @@ const stubs = vi.hoisted(() => ({
   },
   existingDeletionRequest: null as unknown,
   sent: [] as { to: string | string[]; subject: string }[],
+  /** What the shared AfrikaBurn disconnect helper answers. */
+  disconnect: { ok: true, headers: null } as
+    { ok: true; headers: Headers | null } | { ok: false; reason: string },
+  appliedCookies: [] as Headers[],
 }));
 
 vi.mock("@quagga/db", async () => {
@@ -62,8 +66,14 @@ vi.mock("@/lib/email", () => ({
   },
 }));
 
+vi.mock("@quagga/auth/account", () => ({
+  disconnectAfrikaBurn: async () => stubs.disconnect,
+}));
+
 vi.mock("@/lib/account", () => ({
-  applyAuthCookies: async () => undefined,
+  applyAuthCookies: async (h: Headers) => {
+    stubs.appliedCookies.push(h);
+  },
   buildDeletionGuardContext: async () => stubs.guardContext,
   getDeletionRequest: async () => stubs.existingDeletionRequest,
   listLinkedAccounts: async () => stubs.linkedAccounts,
@@ -80,6 +90,7 @@ const {
   revokeEmailChange,
   requestAccountDeletion,
   cancelAccountDeletion,
+  disconnectAfrikaBurn,
 } = await import("../account-actions");
 
 const USER = "cccccccc-0000-0000-0000-000000000001";
@@ -118,6 +129,8 @@ beforeEach(() => {
   };
   stubs.existingDeletionRequest = null;
   stubs.sent = [];
+  stubs.disconnect = { ok: true, headers: null };
+  stubs.appliedCookies = [];
   vi.stubEnv("DATABASE_URL", "postgres://test/quagga");
   vi.stubEnv("BETTER_AUTH_SECRET", "test-secret");
 });
@@ -326,6 +339,56 @@ describe("sessions", () => {
     expect(securityEvents()[0]!.arg("values")).toMatchObject({
       kind: "sessions_revoked_others",
     });
+  });
+});
+
+describe("disconnectAfrikaBurn (Spec 08)", () => {
+  it("records the event against this app's users row and applies the rotated cookie", async () => {
+    const rotated = new Headers({ "set-cookie": "session=new; Path=/" });
+    stubs.disconnect = { ok: true, headers: rotated };
+
+    expect(await disconnectAfrikaBurn()).toEqual({
+      ok: true,
+      message:
+        "AfrikaBurn is disconnected, and your other devices are signed out.",
+    });
+    expect(stubs.appliedCookies).toEqual([rotated]);
+    expect(securityEvents()).toHaveLength(1);
+    expect(securityEvents()[0]!.arg("values")).toMatchObject({
+      userId: USER,
+      kind: "afrikaburn_disconnected",
+    });
+    expect(revalidated.map((r) => r.path)).toContain("/account");
+  });
+
+  it("applies no cookie when the helper returned none", async () => {
+    stubs.disconnect = { ok: true, headers: null };
+    expect(await disconnectAfrikaBurn()).toMatchObject({ ok: true });
+    expect(securityEvents()).toHaveLength(1);
+    expect(stubs.appliedCookies).toHaveLength(0);
+  });
+
+  it("surfaces the helper's refusal and records nothing", async () => {
+    stubs.disconnect = {
+      ok: false,
+      reason: "AfrikaBurn isn't connected to this account.",
+    };
+    expect(await disconnectAfrikaBurn()).toEqual({
+      ok: false,
+      error: "AfrikaBurn isn't connected to this account.",
+    });
+    expect(securityEvents()).toHaveLength(0);
+    expect(stubs.appliedCookies).toHaveLength(0);
+    expect(revalidated).toHaveLength(0);
+  });
+
+  it("refuses a signed-out caller before asking the helper", async () => {
+    stubs.campUser = new Error("Sign in first.");
+    expect(await disconnectAfrikaBurn()).toEqual({
+      ok: false,
+      error: "Sign in first.",
+    });
+    expect(securityEvents()).toHaveLength(0);
   });
 });
 

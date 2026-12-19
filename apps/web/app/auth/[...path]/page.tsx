@@ -4,6 +4,7 @@ import {
   INVITE_RESUME_PATH,
   wantsInviteResume,
 } from "@quagga/core";
+import { isAfrikaBurnConfigured } from "@quagga/auth/env";
 import { Card, CardContent } from "@quagga/ui/components/card";
 import { QuiltBand } from "@quagga/ui/components/quilt-band";
 import { NotConfiguredBanner } from "@/components/not-configured-banner";
@@ -56,7 +57,11 @@ export default async function AuthPage({
         <NotConfiguredBanner />
         <Card className="overflow-hidden">
           <CardContent className="p-6">
-            <AuthForm mode={mode} redirectTo={redirectTo} />
+            <AuthForm
+              mode={mode}
+              redirectTo={redirectTo}
+              afrikaBurnEnabled={isAfrikaBurnConfigured(process.env)}
+            />
           </CardContent>
         </Card>
         <p className="text-center font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">

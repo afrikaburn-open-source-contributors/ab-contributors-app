@@ -2,13 +2,15 @@ import { redirect } from "next/navigation";
 import { Card, CardContent } from "@quagga/ui/components/card";
 import { QuiltBand } from "@quagga/ui/components/quilt-band";
 import { ShieldCheck } from "lucide-react";
+import { isAfrikaBurnConfigured } from "@quagga/auth/env";
 import { NotConfiguredBanner } from "@/components/not-configured-banner";
 import { AuthForm, type AuthMode } from "@/components/auth/auth-form";
 
 // Branded organiser sign-in / sign-up, talking to our OWN self-hosted Better
-// Auth at /api/auth/* (@quagga/auth). Forgot- and reset-password are their own
-// STATIC routes that win over this catch-all; OAuth callbacks are handled by the
-// route handler. Any other subpath redirects to sign-in rather than 404ing.
+// Auth at /api/auth/* (@quagga/auth). Forgot- and reset-password, and the
+// AfrikaBurn error page, are their own STATIC routes that win over this
+// catch-all; OAuth callbacks are handled by the route handler. Any other
+// subpath redirects to sign-in rather than 404ing.
 export const dynamic = "force-dynamic";
 
 const BRANDED_VIEWS: Record<string, AuthMode> = {
@@ -40,7 +42,10 @@ export default async function AuthPage({
       <QuiltBand opacity={0.55} className="rounded-full" />
       <Card className="overflow-hidden">
         <CardContent className="p-6">
-          <AuthForm mode={mode} />
+          <AuthForm
+            mode={mode}
+            afrikaBurnEnabled={isAfrikaBurnConfigured(process.env)}
+          />
         </CardContent>
       </Card>
     </main>

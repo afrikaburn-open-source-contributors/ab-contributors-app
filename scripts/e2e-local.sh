@@ -55,8 +55,32 @@ export E2E_GOD_PASSWORD="${E2E_GOD_PASSWORD:-correct-horse-battery-staple-e2e}"
 export E2E_MAIL_MODE="${E2E_MAIL_MODE:-off}"
 export E2E_REQUIRE_EMAIL_VERIFICATION="${E2E_REQUIRE_EMAIL_VERIFICATION:-false}"
 
+# SIGN IN WITH AFRIKABURN (Spec 08), opt in: E2E_AFRIKABURN=1 also starts a
+# LOCAL Keycloak (compose profile `afrikaburn`, throwaway realm in
+# e2e/keycloak/) and points the three apps at it. There is no mail provider
+# here, so AFRIKABURN_E2E_WITHOUT_EMAIL lets the provider switch on anyway;
+# the auth stack honours it only for a localhost issuer outside Vercel. We
+# never test against login.afrikaburn.net.
+if [ "${E2E_AFRIKABURN:-0}" = "1" ]; then
+  export AFRIKABURN_OIDC_ISSUER="http://localhost:8085/realms/afrikaburn-test"
+  export AFRIKABURN_OIDC_CLIENT_ID="contributors-local"
+  export AFRIKABURN_OIDC_CLIENT_SECRET="local-test-secret-not-a-secret"
+  export AFRIKABURN_E2E_WITHOUT_EMAIL=1
+  export AFRIKABURN_KEYCLOAK_URL="http://localhost:8085"
+fi
+
 echo "==> database stack"
 $COMPOSE up -d
+if [ "${E2E_AFRIKABURN:-0}" = "1" ]; then
+  echo "==> local Keycloak (AfrikaBurn stand-in)"
+  $COMPOSE --profile afrikaburn up -d keycloak
+  for _ in $(seq 1 60); do
+    curl -fsS "$AFRIKABURN_OIDC_ISSUER/.well-known/openid-configuration" >/dev/null 2>&1 && break
+    sleep 2
+  done
+  curl -fsS "$AFRIKABURN_OIDC_ISSUER/.well-known/openid-configuration" >/dev/null \
+    || { echo "!! local Keycloak did not come up"; exit 1; }
+fi
 until docker exec quagga-pg pg_isready -U postgres -d quagga >/dev/null 2>&1; do sleep 1; done
 
 if [ "${E2E_RESET_DB:-0}" = "1" ]; then

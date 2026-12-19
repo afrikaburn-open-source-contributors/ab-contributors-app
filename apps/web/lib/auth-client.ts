@@ -1,7 +1,10 @@
 "use client";
 
 import { createAuthClient } from "better-auth/react";
-import { twoFactorClient } from "better-auth/client/plugins";
+import {
+  genericOAuthClient,
+  twoFactorClient,
+} from "better-auth/client/plugins";
 import { passkeyClient } from "@better-auth/passkey/client";
 
 /**
@@ -21,5 +24,7 @@ import { passkeyClient } from "@better-auth/passkey/client";
  * suppliers., and one apex-scoped passkey works across all three.
  */
 export const authClient = createAuthClient({
-  plugins: [twoFactorClient(), passkeyClient()],
+  // genericOAuthClient: authClient.signIn.oauth2 / authClient.oauth2.link,
+  // used only by Sign in with AfrikaBurn (Spec 08).
+  plugins: [twoFactorClient(), passkeyClient(), genericOAuthClient()],
 });

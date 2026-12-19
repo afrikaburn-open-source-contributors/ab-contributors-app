@@ -44,7 +44,8 @@ export type AuthEmailKind =
   | "verify"
   | "change-email"
   | "password-reset-completed"
-  | "deletion-cancelled";
+  | "deletion-cancelled"
+  | "account-reclaimed";
 
 export interface AuthEmailInput {
   to: string;
@@ -91,6 +92,25 @@ function buildAuthEmail(input: AuthEmailInput): AuthEmailBody {
       // Sent by the session-create hook when signing in rescued a pending
       // deletion — the confirmation that the promise was actually kept.
       return deletionCancelledEmail();
+    case "account-reclaimed":
+      // Spec 08 §"Pre-claimed accounts": the owner proved this email from
+      // outside the account while it was still unconfirmed, so whatever
+      // someone else could have attached was removed before confirming it.
+      return {
+        subject: "We secured your AfrikaBurn Contributors account",
+        text:
+          "You just confirmed this email address, or reset its password, from " +
+          "outside a signed-in session of the account. Until then the address " +
+          "was unconfirmed, so someone else could have set the account up.\n\n" +
+          "To make sure only you can get in, we removed the AfrikaBurn sign-in " +
+          "connection, any passkeys and two-factor sign-in, and signed every " +
+          "device out.\n\n" +
+          "If you set the account up yourself with AfrikaBurn on another " +
+          "device, sign in and connect AfrikaBurn again from Account → Sign-in " +
+          "methods. You can also set up passkeys and two-factor sign-in again " +
+          "on the Security page." +
+          SIGN_OFF,
+      };
   }
 }
 

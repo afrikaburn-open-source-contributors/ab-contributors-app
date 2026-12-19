@@ -1,6 +1,6 @@
 {
   "extends": "@quagga/typescript-config/base.json",
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "integration/**/*.ts"],
   "compilerOptions": {
     "outDir": "dist",
     "types": ["node"],

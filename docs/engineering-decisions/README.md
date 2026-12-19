@@ -28,3 +28,4 @@ spaces are never the same decision.
 | ID                                                                | Title                                                               | Status   |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
 | [ENG-014](decision-014-questionnaire-engine-over-google-forms.md) | Registration intake: our own questionnaire engine, not Google Forms | Accepted |
+| [ENG-015](decision-015-better-auth-stays-session-layer-afrikaburn-sign-in-provider.md) | Better Auth stays the session layer; AfrikaBurn is an extra sign-in provider | Accepted |

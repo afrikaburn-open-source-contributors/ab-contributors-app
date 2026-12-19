@@ -29,6 +29,8 @@ import { PreviewNotice } from "@/components/preview-notice";
 import { AccountShell } from "@/components/account/account-shell";
 import { CapabilityNotice } from "@/components/account/capability-notice";
 import { SignInMethods } from "@/components/account/sign-in-methods";
+import { AFRIKABURN_PROVIDER_ID } from "@quagga/core";
+import { isAfrikaBurnConfigured } from "@quagga/auth/env";
 
 // /account — Manage My Account (canvas frame SjInE + mobile U6ixd).
 //
@@ -203,6 +205,15 @@ export default async function AccountPage() {
             googleLinked={Boolean(google)}
             googleEmail={null}
             methodCount={linked.length}
+            afrikaBurn={
+              isAfrikaBurnConfigured(process.env)
+                ? {
+                    linked: linked.some(
+                      (a) => a.providerId === AFRIKABURN_PROVIDER_ID,
+                    ),
+                  }
+                : null
+            }
           />
         </CardContent>
       </Card>

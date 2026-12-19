@@ -35,7 +35,10 @@ vi.mock("@quagga/auth", () => ({
   auth: { api: authApi },
   sendSingleEmail: vi.fn(async () => undefined),
 }));
-vi.mock("@quagga/auth/account", () => ({ recordSecurityEvent: vi.fn() }));
+vi.mock("@quagga/auth/account", () => ({
+  recordSecurityEvent: vi.fn(),
+  disconnectAfrikaBurn: vi.fn(),
+}));
 vi.mock("@/lib/notifications", () => ({ insertNotifications: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getDb: () => ({}) }));
 vi.mock("@/lib/account", () => ({
@@ -44,12 +47,17 @@ vi.mock("@/lib/account", () => ({
 }));
 
 const { sendSingleEmail } = await import("@quagga/auth");
-const { recordSecurityEvent } = await import("@quagga/auth/account");
+const { recordSecurityEvent, disconnectAfrikaBurn: disconnectAtProvider } =
+  await import("@quagga/auth/account");
 const { insertNotifications } = await import("@/lib/notifications");
 const { requirePortalAccount, applyAuthCookies } =
   await import("@/lib/account");
-const { changePassword, revokeSession, revokeOtherSessions } =
-  await import("@/lib/actions/account");
+const {
+  changePassword,
+  disconnectAfrikaBurn,
+  revokeSession,
+  revokeOtherSessions,
+} = await import("@/lib/actions/account");
 
 const ACCOUNT = { id: "user-alice", email: "alice@example.com" };
 const GOOD_PASSWORD = "a short sentence I remember";
@@ -315,6 +323,69 @@ describe("revokeOtherSessions", () => {
       "user-alice",
       "sessions_revoked_others",
     );
+  });
+});
+
+describe("disconnectAfrikaBurn (Spec 08)", () => {
+  it("refuses when no account is signed in, before asking the helper", async () => {
+    vi.mocked(requirePortalAccount).mockRejectedValue(
+      new Error("Sign in to manage your account."),
+    );
+
+    expect(refusal(await disconnectAfrikaBurn())).toMatch(/Sign in/);
+    expect(disconnectAtProvider).not.toHaveBeenCalled();
+  });
+
+  it("refuses when auth is unconfigured", async () => {
+    vi.stubEnv("BETTER_AUTH_SECRET", "");
+
+    expect(refusal(await disconnectAfrikaBurn())).toBe(
+      "Sign-in isn't configured yet.",
+    );
+    expect(disconnectAtProvider).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the helper's refusal and records nothing", async () => {
+    vi.mocked(disconnectAtProvider).mockResolvedValue({
+      ok: false,
+      reason: "AfrikaBurn isn't connected to this account.",
+    });
+
+    expect(refusal(await disconnectAfrikaBurn())).toBe(
+      "AfrikaBurn isn't connected to this account.",
+    );
+    expect(applyAuthCookies).not.toHaveBeenCalled();
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+  });
+
+  it("applies the rotated cookie and records the security event", async () => {
+    const rotated = new Headers({ "set-cookie": "session=fresh; Path=/" });
+    vi.mocked(disconnectAtProvider).mockResolvedValue({
+      ok: true,
+      headers: rotated,
+    });
+
+    expect(success(await disconnectAfrikaBurn())).toBe(
+      "AfrikaBurn is disconnected, and your other devices are signed out.",
+    );
+    expect(disconnectAtProvider).toHaveBeenCalledWith(expect.any(Headers));
+    expect(applyAuthCookies).toHaveBeenCalledWith(rotated);
+    expect(recordSecurityEvent).toHaveBeenCalledWith(
+      expect.any(Headers),
+      "user-alice",
+      "afrikaburn_disconnected",
+    );
+  });
+
+  it("applies no cookie when the helper returned none", async () => {
+    vi.mocked(disconnectAtProvider).mockResolvedValue({
+      ok: true,
+      headers: null,
+    });
+
+    expect(success(await disconnectAfrikaBurn())).toMatch(/disconnected/);
+    expect(recordSecurityEvent).toHaveBeenCalledTimes(1);
+    expect(applyAuthCookies).not.toHaveBeenCalled();
   });
 });
 

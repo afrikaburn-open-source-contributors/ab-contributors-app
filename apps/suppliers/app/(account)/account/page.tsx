@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import {
+  AFRIKABURN_PROVIDER_ID,
   AUTH_CAPABILITIES,
   capabilityPendingMessage,
   capabilityVerdict,
@@ -14,6 +15,7 @@ import {
   CardTitle,
 } from "@quagga/ui/components/card";
 import { AccountCapabilityNotice } from "@quagga/ui/components/account-capability-notice";
+import { isAfrikaBurnConfigured } from "@quagga/auth/env";
 
 import { getAuthenticatedUser } from "@/lib/auth";
 import { isDatabaseConfigured } from "@/lib/config";
@@ -175,6 +177,15 @@ export default async function SupplierAccountPage() {
             googleLinked={Boolean(google)}
             googleEmail={null}
             methodCount={linked.length}
+            afrikaBurn={
+              isAfrikaBurnConfigured(process.env)
+                ? {
+                    linked: linked.some(
+                      (a) => a.providerId === AFRIKABURN_PROVIDER_ID,
+                    ),
+                  }
+                : null
+            }
           />
         </CardContent>
       </Card>

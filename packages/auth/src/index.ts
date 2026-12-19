@@ -41,6 +41,12 @@ export { withReauth, isReauth } from "./reauth";
 // the org console's System panel and its unit tests want: they read how auth is
 // configured, they do not need an auth instance to do it.
 export {
+  AFRIKABURN_PROVIDER_ID,
+  hasAfrikaBurnCredentials,
+  isAfrikaBurnConfigured,
+  isLocalIssuer,
+  resolveAfrikaBurnOidc,
+  type AfrikaBurnOidcConfig,
   AUTH_RP_NAME,
   AUTH_SESSION,
   authConfigWarnings,

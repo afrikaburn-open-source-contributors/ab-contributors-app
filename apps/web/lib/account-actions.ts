@@ -38,6 +38,7 @@ import {
 import type { SecurityEventLogKind } from "@quagga/types";
 
 import { auth, withReauth } from "@quagga/auth";
+import { disconnectAfrikaBurn as disconnectAfrikaBurnAtProvider } from "@quagga/auth/account";
 import {
   cancelPendingDeletion,
   consumeRateLimit,
@@ -458,6 +459,29 @@ export async function revokeOtherSessions(): Promise<AccountActionResult> {
     await recordSecurityEvent(user.id, "sessions_revoked_others");
     revalidatePath("/account/security");
     return { message: "Every other device has been signed out." };
+  });
+}
+
+/**
+ * Disconnect Sign in with AfrikaBurn (Spec 08). The shared helper enforces
+ * the last-method rule, the fresh session (`/unlink-account`) and signs every
+ * other device out; this app applies the rotated cookie and records the
+ * security event against its own `users` row.
+ */
+export async function disconnectAfrikaBurn(): Promise<AccountActionResult> {
+  return run(async () => {
+    const user = await requireCampUser();
+    const result = await disconnectAfrikaBurnAtProvider(await headers());
+    if (!result.ok) throw new Error(result.reason);
+    if (result.headers) await applyAuthCookies(result.headers);
+    await recordSecurityEvent(user.id, "afrikaburn_disconnected");
+    revalidatePath("/account");
+    revalidatePath("/account/security");
+    return {
+      message:
+        result.warning ??
+        "AfrikaBurn is disconnected, and your other devices are signed out.",
+    };
   });
 }
 

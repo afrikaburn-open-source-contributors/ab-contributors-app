@@ -37,6 +37,8 @@
 
 import {
   AUTH_SESSION,
+  hasAfrikaBurnCredentials,
+  isAfrikaBurnConfigured,
   isAuthConfigured,
   isEmailProviderConfigured,
   isGoogleConfigured,
@@ -128,6 +130,8 @@ const SECRET_ENV_VARS = [
   "BLOB_READ_WRITE_TOKEN",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
+  "AFRIKABURN_OIDC_CLIENT_ID",
+  "AFRIKABURN_OIDC_CLIENT_SECRET",
   "PGCRYPTO_KEY",
   "GOD_EMAILS",
 ] as const;
@@ -684,6 +688,52 @@ function googleCheck(env: SystemEnv): SystemCheck {
       };
 }
 
+/**
+ * Sign in with AfrikaBurn (Spec 08 §Configuration): configured yes/no, and
+ * never the secret. "Configured" is the auth stack's own switch
+ * (`isAfrikaBurnConfigured`), which also needs an email provider.
+ */
+function afrikaBurnCheck(env: SystemEnv): SystemCheck {
+  const base = {
+    id: "afrikaburn",
+    label: "AfrikaBurn sign-in",
+    env: [
+      "AFRIKABURN_OIDC_ISSUER",
+      "AFRIKABURN_OIDC_CLIENT_ID",
+      "AFRIKABURN_OIDC_CLIENT_SECRET",
+    ],
+  } as const;
+  if (isAfrikaBurnConfigured(env)) {
+    return {
+      ...base,
+      value: "Configured",
+      tone: "ok",
+      detail:
+        "Continue with AfrikaBurn is offered on the sign-in pages of all three apps, and people can " +
+        "connect or disconnect it under Sign-in methods.",
+    };
+  }
+  if (hasAfrikaBurnCredentials(env)) {
+    return {
+      ...base,
+      value: "Not configured",
+      tone: "attention",
+      detail:
+        "The AfrikaBurn credentials are set, but there is no email provider (RESEND_API_KEY), so the " +
+        "button stays off. Accounts from AfrikaBurn need our own verification email.",
+      env: [...base.env, "RESEND_API_KEY"],
+    };
+  }
+  return {
+    ...base,
+    value: "Not configured",
+    tone: "degraded",
+    detail:
+      "All three values are needed, and an email provider. Until then the button is absent and " +
+      "every other way to sign in keeps working.",
+  };
+}
+
 function passwordPolicyCheck(): SystemCheck {
   return {
     id: "password-policy",
@@ -731,6 +781,7 @@ export function deriveSystemStatus(
     ssoCheck(env),
     cookieSecurityCheck(env),
     googleCheck(env),
+    afrikaBurnCheck(env),
     passwordPolicyCheck(),
   ];
 
