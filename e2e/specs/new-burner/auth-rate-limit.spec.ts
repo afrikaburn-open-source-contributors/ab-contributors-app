@@ -44,15 +44,26 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
     // throttle keys on IP + path regardless, but this keeps the story honest.)
     const account = await signUpBurner(webPage);
 
-    // Hammer the REAL endpoint with wrong passwords until the server throttles.
+    // Hammer the REAL endpoint with wrong passwords until the server throttles,
+    // FROM A CONTEXT WITH NO SESSION. On the first CI run of the `auth limits`
+    // shard, hammering from webPage (signed in by the sign-up above) reached
+    // 429 without one 401/400 first. The likely cause: Better Auth checks the
+    // Origin header on requests that carry cookies, and a bare API request has
+    // none, so each attempt was refused before the password was read. Not
+    // measured; the statuses are now recorded so a failure says which. A
+    // cookieless context is also the honest attacker: password guessing comes
+    // from someone who is not signed in.
+    const attacker = await makeAppPage("web");
+    const statuses: number[] = [];
     let throttledAt: number | null = null;
     let sawAuthFailure = false;
     for (let i = 0; i < MAX_ATTEMPTS; i++) {
-      const res = await webPage.request.post(SIGN_IN_ENDPOINT, {
+      const res = await attacker.request.post(SIGN_IN_ENDPOINT, {
         data: { email: account.email, password: WRONG_PASSWORD },
         failOnStatusCode: false,
       });
       const status = res.status();
+      statuses.push(status);
       if (status === 429) {
         throttledAt = i + 1;
         break;
@@ -70,7 +81,7 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
       expect(
         throttledAt,
         `no 429 within ${MAX_ATTEMPTS} wrong-password sign-ins on a deployment ` +
-          "that is meant to throttle",
+          `that is meant to throttle (statuses: ${statuses.join(", ")})`,
       ).not.toBeNull();
     }
     test.skip(
@@ -81,7 +92,10 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
     );
 
     // We reached the throttle by way of real credential rejections, not errors.
-    expect(sawAuthFailure).toBe(true);
+    expect(
+      sawAuthFailure,
+      `statuses before the throttle: ${statuses.join(", ")}`,
+    ).toBe(true);
 
     // CROSS-REQUEST / CROSS-CONTEXT: a cold, cookieless context is throttled too.
     // Only server-side, shared (DB-backed) state can refuse a request that carries
