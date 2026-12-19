@@ -27,7 +27,9 @@ export default defineConfig({
     "**/test-results/**",
     "**/playwright-report/**",
   ],
-  // Each spec creates its own accounts/data, so specs are fully parallel-safe.
+  // Each spec creates its own accounts/data, so specs run fully parallel. The
+  // few that change deployment-wide singleton state (department domains) take
+  // turns through a cross-worker lock instead (lib/exclusive.ts).
   fullyParallel: true,
   // A stray `test.only` must fail CI, never silently narrow the run.
   forbidOnly: IS_CI,

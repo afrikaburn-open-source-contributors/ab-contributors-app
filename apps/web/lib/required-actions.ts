@@ -1,13 +1,14 @@
 import "server-only";
 
 import { cache } from "react";
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { RequiredActionLike } from "@quagga/core";
 import {
   BURNER_BIO_ACTION_KEY,
   isParticipantFacingActivation,
   parseActivationActionKey,
 } from "@quagga/core";
+import { activeMembership } from "@quagga/db";
 import { db, schema, type Tx } from "./db";
 import { getActiveEdition } from "./edition";
 
@@ -151,6 +152,18 @@ export const listRequiredActions = cache(async function listRequiredActions(
       // for rows written before the fix, and so reopening an activation
       // restores the gate rather than needing a second migration of state.
       activationStatus: schema.questionnaireActivations.status,
+      // A CAMP QUESTIONNAIRE GATES ONLY A CURRENT MEMBER OF THAT CAMP (#69).
+      // Archiving a member waives their pending rows from that camp
+      // (CDB-036), but a send that read its recipients just before the
+      // archive committed can still write a new pending, blocking row after
+      // it. `mayAnswerForCamp` would then refuse them the fill page, so the
+      // gate would point at a form they can never open. Checked here, at read
+      // time, so no route by which a former member ends up holding a camp
+      // row can gate them — the same rule `firstUnacknowledgedAnnouncement`
+      // applies to camp announcements. True for anything not camp-authored
+      // (org sends, and rows with no activation like the Burner Bio), with the
+      // same test `mayAnswerForCamp` uses, so the gate and the fill page agree.
+      mayAnswer: sql<boolean>`(${schema.questionnaireActivations.authoredScope} is distinct from 'group' or ${schema.questionnaireActivations.groupId} is null or exists (select 1 from ${schema.memberships} where ${schema.memberships.groupId} = ${schema.questionnaireActivations.groupId} and ${schema.memberships.userId} = ${userId} and ${activeMembership()}))`,
     })
     .from(schema.requiredActions)
     .leftJoin(
@@ -169,14 +182,17 @@ export const listRequiredActions = cache(async function listRequiredActions(
     .orderBy(asc(schema.requiredActions.createdAt));
   return rows
     .filter((r) => isParticipantFacingActivation(r.audience))
-    .map(({ actionKey, blocking, status, activationStatus }) => ({
+    .map(({ actionKey, blocking, status, activationStatus, mayAnswer }) => ({
       actionKey,
       // A row whose activation is no longer open still EXISTS (it stays in the
       // inbox and in the audit trail) but it cannot block. `activationStatus`
       // is null for non-questionnaire actions like the Burner Bio, which have
-      // no activation and must keep blocking.
+      // no activation and must keep blocking. Likewise a camp row held by a
+      // former member of that camp (`mayAnswer` false) stays but cannot block.
       blocking:
-        blocking && (activationStatus === null || activationStatus === "open"),
+        blocking &&
+        (activationStatus === null || activationStatus === "open") &&
+        mayAnswer !== false,
       status,
     }));
 });

@@ -23,6 +23,11 @@ approval. This Spec is the ratification contract for that port
 - Structural lead/admin (`canManageShifts` — backstop only; no
   `manage_shifts` custom privilege yet) MAY create, edit, and delete shifts
   and edit the starter team list (add / rename / remove; capped).
+  _[Spec 14](14-camp-teams-and-team-chat.md) (in review) removes the shift
+  form's team list editor (`teams-editor.tsx`, `addShiftTeam`,
+  `renameShiftTeam`, `removeShiftTeam`): teams are created and edited on the
+  camp's Teams pages, a team is archived instead of removed, and pickers list
+  only teams that are not archived._
 - A shift MUST have: name, calendar `shift_date`, `start_minute` (0–1439),
   `duration_minutes` (15–1440), `capacity` (1–50), optional team, optional
   required camp project role, `signup_mode` `open` | `assign`.

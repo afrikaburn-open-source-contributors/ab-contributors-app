@@ -30,6 +30,15 @@ org safety queue that sees report *copies* — never live conversations.
   backstop, otherwise `post_announcements` with audience-role scope; must-ack
   sends require `mayRequireAck` on that scope. Audience MUST be a project
   audience for *this* camp; foreign role ids fail closed.
+  _[Spec 15](15-team-audiences.md) (in review) adds a `teams` audience:
+  `canSendCampAnnouncement` passes a team audience to
+  `canSendTeamAnnouncement`, so a team lead without `post_announcements`
+  MAY send to, and require acknowledgement of, the live teams they lead
+  (`mayRequireTeamAnnouncementAck`). Team leadership (Spec 14) becomes a
+  second source of send authority beside custom-role privileges, which
+  AGENTS.md calls "grants on top". A lead of every chosen team MAY pin a
+  team announcement, also after a team was archived
+  (`canPinCampAnnouncement`)._
 - Pinning authority MUST follow posting authority for that audience
   (`canPinCampAnnouncement`).
 - Must-acknowledge announcements (`presentation = acknowledge`) MUST gate the
@@ -111,6 +120,12 @@ Additive migration `0031_announcements_and_direct_messages`:
 - Shift / function / friend group formation (`COMM-013`–`016`)
 - Email digest *bodies* for DMs (notification seam only)
 - Group chats (1:1 only in this port)
+
+_[Spec 14](14-camp-teams-and-team-chat.md) (in review) adds camp teams
+(`COMM-013`, `COMM-014`, partly `COMM-016`) and one group chat per team,
+built on these direct messages (migration `0040` adds `conversations.kind`
+`direct` or `team`). Direct-message rules and the `pair_key` unique
+constraint are unchanged; the direct-message paths refuse a team chat's id._
 
 ## Acceptance
 

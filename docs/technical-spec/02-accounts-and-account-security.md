@@ -98,6 +98,14 @@ action fails closed, never a silent no-op that looks like success.
   a supplier account with in-flight onboarding warns the org; a `god`
   account cannot self-delete while it is the only one.
 
+  _[Spec 16](../specifications/16-member-notes-and-duplicate-hints.md) (in review): sanitization also
+  deletes every project's private notes about the account and every
+  duplicate dismissal naming it (`removeAllMemberRecords`, called from
+  `sanitizeAccount`), in the erasure transaction. Notes the account wrote
+  about others stay, with the author read as "Departed Burner". During the
+  14-day grace, and until the deletion sweep runs, the notes stay readable
+  and exportable._
+
 ## Surfaces (built in `apps/web`; 2FA/passkey pieces shared from `@quagga/ui`)
 
 - **`/account` — Manage My Account**: username, email (change flow above),
