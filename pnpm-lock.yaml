@@ -348,6 +348,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@neondatabase/serverless@1.2.2)(kysely@0.28.17)
+      jose:
+        specifier: 6.2.4
+        version: 6.2.4
     devDependencies:
       '@quagga/eslint-config':
         specifier: workspace:*
