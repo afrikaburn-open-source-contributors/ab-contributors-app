@@ -60,7 +60,7 @@ Agent: fill the sections after Summary.
 **Gate:** [ ] `pnpm -w exec turbo run lint typecheck test build`
 **Migration locally:** [ ] how:
 **App queries (incl. ON CONFLICT):** [ ] covered by:
-**E2E:** [ ] shard(s): none / … (only if behaviour also changes)
+**E2E:** [ ] shard(s): none / … (only if existing behaviour is affected)
 
 <!-- Notes: decisions, tradeoffs, follow-ups, known tech debt. Default "None." -->
 ### Notes for the Reviewer

@@ -296,9 +296,9 @@ in **Summary** or **Notes for the Reviewer**.
   template and must link an **approved** file under `docs/specifications/`
   (Decision 017). No new product feature without an approved Specification
   sourced from Requirements.
-- **Database** — the product is **deployed**. Prefer the **database** template
-  whenever `schema.ts` or a generated migration is in the diff. "None." on other
-  types means you checked.
+- **Database** — the product is **deployed**. Use the **database** template
+  for a PR whose change is `schema.ts` or a generated migration alone. "None."
+  on other types means you checked.
 
   **New behaviour plus a migration** in one PR uses the **feature** template,
   with the database template's **Generator path** section, its **Database**

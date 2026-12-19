@@ -131,7 +131,7 @@ These are review notes; they do **not** change Behaviour above.
   “notify camp leads when erf/camp_code changes.” Closest framing is §13
   camp feedback on placement (`ERF-019`–`023`), which still expects a
   camp-side approve/reject/comment loop that this port does **not** build.
-- **Closed (roster stats):** `deriveCampRosterStats` used to count deleted
+- **Resolved (roster stats):** `deriveCampRosterStats` used to count deleted
   (sanitised) accounts, because source `b3bcb7f` (#97) was not ported here.
   [Spec 10](10-camp-statistics.md) ports it, so these counts now skip deleted
   accounts. PR #99, which fixed the same gap a different way, was closed.
