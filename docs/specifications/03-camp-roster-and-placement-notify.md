@@ -131,12 +131,10 @@ These are review notes; they do **not** change Behaviour above.
   “notify camp leads when erf/camp_code changes.” Closest framing is §13
   camp feedback on placement (`ERF-019`–`023`), which still expects a
   camp-side approve/reject/comment loop that this port does **not** build.
-- **Gap (roster stats):** `deriveCampRosterStats` still counts deleted
-  (sanitised) accounts; source `b3bcb7f` (#97) fixed that and is not ported
-  here. Track as a follow-up.
-  _[Spec 10](10-camp-statistics.md) (in review) ports source `b3bcb7f`,
-  which makes these counts skip deleted accounts. Open PR #99 fixes the same
-  gap a different way; only one of the two should merge._
+- **Closed (roster stats):** `deriveCampRosterStats` used to count deleted
+  (sanitised) accounts, because source `b3bcb7f` (#97) was not ported here.
+  [Spec 10](10-camp-statistics.md) ports it, so these counts now skip deleted
+  accounts. PR #99, which fixed the same gap a different way, was closed.
 - **Gap (`CDB-033`, partial):** the roster identifies missing information only
   as bio completeness (*Not started* / *In progress* / *Complete*, with a
   "Bio not complete" filter). It does not name which fields are missing, and
