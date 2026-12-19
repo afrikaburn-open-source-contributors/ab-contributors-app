@@ -143,6 +143,17 @@ export function unverifiedGodEmail(): string | null {
   return email && email.trim().length > 0 ? email.trim() : null;
 }
 
+/**
+ * Whether the deployment under test is MEANT to throttle repeated sign-ins.
+ * CI's `auth limits` shard sets E2E_EXPECT_RATE_LIMIT=1 (production build,
+ * limiter at Better Auth's defaults), and there the rate-limit spec fails
+ * instead of skipping when no 429 arrives. Everywhere else a missing throttle
+ * is a property of the target (dev servers run without one) and the spec skips.
+ */
+export function expectsRateLimit(): boolean {
+  return (process.env.E2E_EXPECT_RATE_LIMIT ?? "").trim() === "1";
+}
+
 /** Whether Google OAuth can be exercised. Practically always false — see registry. */
 export function isGoogleDriveable(): boolean {
   return (

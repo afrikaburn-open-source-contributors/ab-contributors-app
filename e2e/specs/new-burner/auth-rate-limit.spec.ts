@@ -27,6 +27,7 @@
 
 import { test, expect } from "../../fixtures";
 import { signUpBurner } from "../../personas/factories";
+import { expectsRateLimit } from "../../lib/env";
 
 const SIGN_IN_ENDPOINT = "/api/auth/sign-in/email";
 const MAX_ATTEMPTS = 40; // comfortably above Better Auth's sensitive-path limits
@@ -43,15 +44,26 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
     // throttle keys on IP + path regardless, but this keeps the story honest.)
     const account = await signUpBurner(webPage);
 
-    // Hammer the REAL endpoint with wrong passwords until the server throttles.
+    // Hammer the REAL endpoint with wrong passwords until the server throttles,
+    // FROM A CONTEXT WITH NO SESSION. On the first CI run of the `auth limits`
+    // shard, hammering from webPage (signed in by the sign-up above) reached
+    // 429 without one 401/400 first. The likely cause: Better Auth checks the
+    // Origin header on requests that carry cookies, and a bare API request has
+    // none, so each attempt was refused before the password was read. Not
+    // measured; the statuses are now recorded so a failure says which. A
+    // cookieless context is also the honest attacker: password guessing comes
+    // from someone who is not signed in.
+    const attacker = await makeAppPage("web");
+    const statuses: number[] = [];
     let throttledAt: number | null = null;
     let sawAuthFailure = false;
     for (let i = 0; i < MAX_ATTEMPTS; i++) {
-      const res = await webPage.request.post(SIGN_IN_ENDPOINT, {
+      const res = await attacker.request.post(SIGN_IN_ENDPOINT, {
         data: { email: account.email, password: WRONG_PASSWORD },
         failOnStatusCode: false,
       });
       const status = res.status();
+      statuses.push(status);
       if (status === 429) {
         throttledAt = i + 1;
         break;
@@ -61,6 +73,17 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
       if (status === 401 || status === 400) sawAuthFailure = true;
     }
 
+    // CI's `auth limits` shard runs this against a production build with the
+    // limiter at Better Auth's own defaults and sets E2E_EXPECT_RATE_LIMIT=1.
+    // There a missing 429 is a FAILURE, never a skip: a skip would let the
+    // one job that exists to prove the throttle go green without proving it.
+    if (expectsRateLimit()) {
+      expect(
+        throttledAt,
+        `no 429 within ${MAX_ATTEMPTS} wrong-password sign-ins on a deployment ` +
+          `that is meant to throttle (statuses: ${statuses.join(", ")})`,
+      ).not.toBeNull();
+    }
     test.skip(
       throttledAt === null,
       `No 429 within ${MAX_ATTEMPTS} attempts — rate limiting appears OFF on this ` +
@@ -69,7 +92,10 @@ test.describe("new burner · auth rate limiting (DB-backed, cross-request)", () 
     );
 
     // We reached the throttle by way of real credential rejections, not errors.
-    expect(sawAuthFailure).toBe(true);
+    expect(
+      sawAuthFailure,
+      `statuses before the throttle: ${statuses.join(", ")}`,
+    ).toBe(true);
 
     // CROSS-REQUEST / CROSS-CONTEXT: a cold, cookieless context is throttled too.
     // Only server-side, shared (DB-backed) state can refuse a request that carries
