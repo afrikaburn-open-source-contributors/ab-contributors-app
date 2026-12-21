@@ -725,8 +725,8 @@ describe("getBioForOnboarding — rollover into a new edition", () => {
 
   it("carries the ID document across an edition boundary", async () => {
     // An SA ID does not change; making someone retype it annually is pure
-    // burden. (Note: there is no ID retention purge wired up at all — the rule
-    // in @quagga/core id-retention has no caller.)
+    // burden. (Retention is the ID-retention sweep's job, Spec 07: it erases
+    // the ID once its edition ages out, and it is not scheduled yet, #78.)
     dbMock.queue(
       [],
       [{ id: PRIOR_EDITION }],

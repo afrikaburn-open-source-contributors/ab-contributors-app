@@ -240,7 +240,7 @@ curl -sS -H "Authorization: Bearer $NEON_API_KEY" \
 - **Optional, web only — `REGISTRATION_REMINDER_SECRET`**: bearer token for
   `/api/registrations/deadline-reminders`, the job that tells camps with an
   unsubmitted registration that the deadline is 21, 7 or 1 days away (roadmap R1).
-  Like the sweeper, the route also accepts `CRON_SECRET`. Unauthenticated callers
+  The route also accepts `CRON_SECRET`. Unauthenticated callers
   are refused: the job is not destructive, but an open endpoint that emails every
   camp lead is still a spam cannon.
 
