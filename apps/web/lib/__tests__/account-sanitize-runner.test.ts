@@ -22,6 +22,34 @@ const stubs = vi.hoisted(() => ({
   guardCalls: [] as string[],
   sent: [] as { to: string | string[] }[],
   delivered: true,
+  /** Every (userId, key) the photo-blob delete was called with. */
+  avatarDeletes: [] as [string, string][],
+  avatarDeleteFails: false,
+  /** Every (groupId, key) a claim-receipt delete was called with. */
+  receiptDeletes: [] as [string, string][],
+  /** Every (groupId, key) the after-commit quiet delete was called with. */
+  lateReceiptDeletes: [] as [string, string][],
+  receiptDeleteFails: false,
+  /** What a failing receipt delete throws (an Error unless a test says so). */
+  receiptDeleteThrows: null as unknown,
+}));
+
+vi.mock("@/lib/camp-receipt-blob", () => ({
+  deleteReceiptBlob: async (groupId: string, key: string) => {
+    if (stubs.receiptDeleteFails)
+      throw stubs.receiptDeleteThrows ?? new Error("blob store unreachable");
+    stubs.receiptDeletes.push([groupId, key]);
+  },
+  deleteReceiptBlobQuietly: async (groupId: string, key: string) => {
+    stubs.lateReceiptDeletes.push([groupId, key]);
+  },
+}));
+
+vi.mock("@/lib/avatar-store", () => ({
+  deleteAvatarBlob: async (userId: string, key: string) => {
+    if (stubs.avatarDeleteFails) throw new Error("blob store unreachable");
+    stubs.avatarDeletes.push([userId, key]);
+  },
 }));
 
 vi.mock("@/lib/account", () => ({
@@ -66,13 +94,21 @@ function dueRequest(overrides: Record<string, unknown> = {}) {
  */
 function queueErasure(
   input: {
-    user?: { email: string | null; authUserId: string } | null;
+    user?: {
+      email: string | null;
+      authUserId: string;
+      avatarKey?: string | null;
+    } | null;
     memberships?: number;
     bios?: number;
     releasedSuppliers?: unknown[];
     vacatedWranglers?: unknown[];
     orgMemberships?: unknown[];
     revokedOrgRoles?: unknown[];
+    /** Claim receipts read before the transaction (camp money). */
+    claimReceipts?: unknown[];
+    /** …and re-read under the lock inside it. */
+    lockedReceipts?: unknown[];
   } = {},
 ) {
   const user =
@@ -84,9 +120,28 @@ function queueErasure(
   dbMock.queue(
     [{ memberships: input.memberships ?? 3 }],
     [{ bios: input.bios ?? 1 }],
+    /* claim receipts (camp money, step 1c') */ input.claimReceipts ?? [],
+    /* lock the users row FOR UPDATE (step 1c) */ [],
     /* delete profileKeys */ [],
     /* delete emailChangeRequests */ [],
     /* delete securityEvents */ [],
+    /* delete messages (epic #69) */ [],
+    /* delete userBlocks (epic #69) */ [],
+    /* delete membershipLogistics (epic #55) */ [],
+    /* delete shiftAssignments (epic #57) */ [],
+    /* cancel hand-on requests to them (epic #57) */ [],
+    /* delete wapAllocations (feature-source epic #53) */ [],
+    /* claim receipts FOR UPDATE (camp money) */ input.lockedReceipts ??
+      input.claimReceipts ??
+      [],
+    /* clear claim descriptions, notes, receipts */ [],
+    /* clear dues reasons */ [],
+    /* clear payment notes */ [],
+    /* delete campMeetingAttendees (camp meetings) */ [],
+    /* delete teamMembers (camp teams) */ [],
+    /* delete team-chat conversationParticipants (camp teams) */ [],
+    /* delete memberNotes about them (member records) */ [],
+    /* delete memberDuplicateDismissals naming them (member records) */ [],
     /* update burnerBios */ [],
     /* delete session */ [],
     /* delete account */ [],
@@ -124,6 +179,12 @@ beforeEach(() => {
   stubs.guardCalls = [];
   stubs.sent = [];
   stubs.delivered = true;
+  stubs.avatarDeletes = [];
+  stubs.avatarDeleteFails = false;
+  stubs.receiptDeletes = [];
+  stubs.lateReceiptDeletes = [];
+  stubs.receiptDeleteFails = false;
+  stubs.receiptDeleteThrows = null;
   vi.stubEnv("DATABASE_URL", "postgres://test/quagga");
 });
 
@@ -276,6 +337,160 @@ describe("sanitizeAccount — the erasure itself", () => {
     expect(patch.updatedAt).toBeInstanceOf(Date);
   });
 
+  it("DELETES the profile photo blob and nulls its key (epic #68)", async () => {
+    const key = `avatars/${USER}/photo-abc.png`;
+    dbMock.queue([dueRequest()]);
+    queueErasure({
+      user: { email: "alice@example.com", authUserId: AUTH_ID, avatarKey: key },
+    });
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(true);
+    expect(stubs.avatarDeletes).toEqual([[USER, key]]);
+    const tombstone = dbMock
+      .writesTo(schema.users)
+      .find((q) => q.kind === "update")!;
+    expect((tombstone.arg("set") as Record<string, unknown>).avatarKey).toBe(
+      null,
+    );
+  });
+
+  it("ERASES NOTHING when the photo cannot be deleted — no orphaned face behind a tombstone", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure({
+      user: {
+        email: "alice@example.com",
+        authUserId: AUTH_ID,
+        avatarKey: `avatars/${USER}/photo-abc.png`,
+      },
+    });
+    stubs.avatarDeleteFails = true;
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error).toMatch(/profile photo/i);
+    expect(dbMock.transactions).toBe(0);
+    expect(dbMock.writesTo(schema.users)).toHaveLength(0);
+    expect(dbMock.writesTo(schema.burnerBios)).toHaveLength(0);
+  });
+
+  it("CAMP MONEY: deletes claim receipts first, clears the words, keeps the amounts", async () => {
+    const CAMP = "dddddddd-0000-0000-0000-000000000001";
+    const key = `camp-receipts/${CAMP}/receipt-abc.jpg`;
+    dbMock.queue([dueRequest()]);
+    queueErasure({ claimReceipts: [{ groupId: CAMP, receiptKey: key }] });
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(true);
+    // The file goes BEFORE the transaction, scoped to its camp.
+    expect(stubs.receiptDeletes).toEqual([[CAMP, key]]);
+    expect(stubs.lateReceiptDeletes).toEqual([]);
+    // The words about the person go; no amount, status or row is touched.
+    const claims = dbMock.writesTo(schema.campClaims);
+    expect(claims).toHaveLength(1);
+    expect(claims[0]!.tx).toBe(true);
+    expect(claims[0]!.arg("set")).toEqual({
+      description: null,
+      decisionNote: null,
+      receiptKey: null,
+      receiptContentType: null,
+      updatedAt: NOW,
+    });
+    expect(boundStrings(claims[0]!)).toContain(USER);
+    expect(dbMock.writesTo(schema.memberDues)[0]!.arg("set")).toEqual({
+      reason: null,
+      updatedAt: NOW,
+    });
+    expect(dbMock.writesTo(schema.duesPayments)[0]!.arg("set")).toEqual({
+      note: null,
+    });
+    for (const table of [
+      schema.campClaims,
+      schema.memberDues,
+      schema.duesPayments,
+    ]) {
+      expect(
+        dbMock.writesTo(table).filter((q) => q.kind !== "update"),
+      ).toHaveLength(0);
+    }
+  });
+
+  it("CAMP MONEY: erases nothing when a claim receipt cannot be deleted", async () => {
+    const CAMP = "dddddddd-0000-0000-0000-000000000001";
+    dbMock.queue([dueRequest()]);
+    queueErasure({
+      claimReceipts: [
+        { groupId: CAMP, receiptKey: `camp-receipts/${CAMP}/receipt-abc.jpg` },
+      ],
+    });
+    stubs.receiptDeleteFails = true;
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error).toMatch(/claim receipt/i);
+    expect(dbMock.transactions).toBe(0);
+    expect(dbMock.writesTo(schema.campClaims)).toHaveLength(0);
+  });
+
+  it("CAMP MONEY: skips a row with no key, and stops on a failure that is not an Error", async () => {
+    const CAMP = "dddddddd-0000-0000-0000-000000000001";
+    dbMock.queue([dueRequest()]);
+    queueErasure({
+      claimReceipts: [
+        { groupId: CAMP, receiptKey: null },
+        { groupId: CAMP, receiptKey: `camp-receipts/${CAMP}/receipt-abc.jpg` },
+      ],
+    });
+    stubs.receiptDeleteFails = true;
+    stubs.receiptDeleteThrows = "store said no";
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error).toBe(
+      "Could not delete a claim receipt, so nothing was erased: store said no",
+    );
+    expect(dbMock.transactions).toBe(0);
+  });
+
+  it("CAMP MONEY: a row with no key is never sent to the blob store", async () => {
+    const CAMP = "dddddddd-0000-0000-0000-000000000001";
+    dbMock.queue([dueRequest()]);
+    queueErasure({ claimReceipts: [{ groupId: CAMP, receiptKey: null }] });
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(true);
+    expect(stubs.receiptDeletes).toEqual([]);
+  });
+
+  it("CAMP MONEY: a receipt that landed before the lock is deleted after commit", async () => {
+    const CAMP = "dddddddd-0000-0000-0000-000000000001";
+    const late = `camp-receipts/${CAMP}/receipt-late.pdf`;
+    dbMock.queue([dueRequest()]);
+    queueErasure({
+      claimReceipts: [],
+      lockedReceipts: [{ groupId: CAMP, receiptKey: late }],
+    });
+
+    const outcome = await sanitizeAccount(USER, REQUEST, NOW);
+
+    expect(outcome.ok).toBe(true);
+    expect(stubs.receiptDeletes).toEqual([]);
+    expect(stubs.lateReceiptDeletes).toEqual([[CAMP, late]]);
+  });
+
+  it("does not touch the blob store when there is no photo", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+    await sanitizeAccount(USER, REQUEST, NOW);
+    expect(stubs.avatarDeletes).toEqual([]);
+  });
+
   it("nulls the email and username on the users row it keeps", async () => {
     // The `users` row survives on purpose (memberships, responses and the audit
     // trail point at it), so what is LEFT on it is the erasure. Email and
@@ -352,6 +567,178 @@ describe("sanitizeAccount — the erasure itself", () => {
     expect(
       dbMock.queriesOfKind("delete").map((q) => tableName(q.calls[0]!.args[0])),
     ).not.toContain("required_actions");
+  });
+
+  it("DELETES the account's sent messages and its blocks, in the erasure transaction (epic #69)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const messageDeletes = dbMock
+      .writesTo(schema.messages)
+      .filter((q) => q.kind === "delete");
+    expect(messageDeletes).toHaveLength(1);
+    expect(messageDeletes[0]!.tx).toBe(true);
+    // Scoped to THIS account — bound to the user id, not a blanket delete.
+    expect(boundStrings(messageDeletes[0]!)).toContain(USER);
+
+    const blockDeletes = dbMock
+      .writesTo(schema.userBlocks)
+      .filter((q) => q.kind === "delete");
+    expect(blockDeletes).toHaveLength(1);
+    expect(blockDeletes[0]!.tx).toBe(true);
+
+    // The REPORT copies are the documented exception: never touched here.
+    expect(dbMock.writesTo(schema.messageReportItems)).toHaveLength(0);
+    expect(dbMock.writesTo(schema.messageReports)).toHaveLength(0);
+  });
+
+  it("DELETES the account's camp logistics, scoped to its own memberships, in the erasure transaction (epic #55)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const logisticsDeletes = dbMock
+      .writesTo(schema.membershipLogistics)
+      .filter((q) => q.kind === "delete");
+    expect(logisticsDeletes).toHaveLength(1);
+    expect(logisticsDeletes[0]!.tx).toBe(true);
+    // Scoped through a subquery over THIS account's memberships — never a
+    // blanket delete of everyone's plans. The memberships themselves stay.
+    const scope = dbMock
+      .queriesTouching(schema.memberships)
+      .filter((q) => q.kind === "select" && q.tx);
+    expect(scope.some((q) => boundStrings(q).includes(USER))).toBe(true);
+    expect(
+      dbMock.writesTo(schema.memberships).filter((q) => q.kind === "delete"),
+    ).toHaveLength(0);
+  });
+
+  it("RELEASES the account's camp shift spots and cancels hand-ons to them, in the erasure transaction (epic #57)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const writes = dbMock.writesTo(schema.shiftAssignments);
+    const deletes = writes.filter((q) => q.kind === "delete");
+    const cleared = writes.filter((q) => q.kind === "update");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.tx).toBe(true);
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]!.tx).toBe(true);
+    expect(cleared[0]!.arg("set")).toEqual({ handoverToMembershipId: null });
+  });
+
+  it("ERASES the account's meeting attendance, every camp's, and keeps the meetings (camp meetings)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const deletes = dbMock
+      .writesTo(schema.campMeetingAttendees)
+      .filter((q) => q.kind === "delete");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.tx).toBe(true);
+    // Scoped to THIS account — never a blanket delete of everyone's ticks.
+    expect(boundStrings(deletes[0]!)).toContain(USER);
+    // The meetings themselves (titles, agendas, notes) are the camp's record.
+    expect(dbMock.writesTo(schema.campMeetings)).toHaveLength(0);
+  });
+
+  it("takes the account off every camp team and out of every TEAM chat, keeping DM rows (camp teams)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const seats = dbMock
+      .writesTo(schema.teamMembers)
+      .filter((q) => q.kind === "delete");
+    expect(seats).toHaveLength(1);
+    expect(seats[0]!.tx).toBe(true);
+    expect(boundStrings(seats[0]!)).toContain(USER);
+    const chats = dbMock
+      .writesTo(schema.conversationParticipants)
+      .filter((q) => q.kind === "delete");
+    expect(chats).toHaveLength(1);
+    expect(chats[0]!.tx).toBe(true);
+    expect(boundStrings(chats[0]!)).toContain(USER);
+  });
+
+  it("deletes every camp's notes ABOUT the account and every dismissal naming it, in the erasure transaction (member records)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const notes = dbMock
+      .writesTo(schema.memberNotes)
+      .filter((q) => q.kind === "delete");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.tx).toBe(true);
+    // Scoped to THIS account — never a blanket delete of the camp's notes.
+    expect(boundStrings(notes[0]!)).toContain(USER);
+    const dismissals = dbMock
+      .writesTo(schema.memberDuplicateDismissals)
+      .filter((q) => q.kind === "delete");
+    expect(dismissals).toHaveLength(1);
+    expect(dismissals[0]!.tx).toBe(true);
+    expect(boundStrings(dismissals[0]!)).toContain(USER);
+    // After the users row is locked FOR UPDATE: a racing note write waits.
+    const lockAt = dbMock.queries.findIndex(
+      (q) => q.arg("from") === schema.users && q.arg("for") === "update",
+    );
+    expect(lockAt).toBeGreaterThanOrEqual(0);
+    expect(dbMock.queries.indexOf(notes[0]!)).toBeGreaterThan(lockAt);
+    // Notes are deleted, never rewritten.
+    expect(
+      dbMock.writesTo(schema.memberNotes).filter((q) => q.kind !== "delete"),
+    ).toHaveLength(0);
+  });
+
+  it("RELEASES the account's Work Access Passes, scoped to its memberships, in the erasure transaction (feature-source epic #53)", async () => {
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const deletes = dbMock
+      .writesTo(schema.wapAllocations)
+      .filter((q) => q.kind === "delete");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.tx).toBe(true);
+  });
+
+  it("LOCKS the account row FOR UPDATE inside the transaction before it releases a pass (feature-source epic #53)", async () => {
+    // A lead's allocate locks the member's users row FOR SHARE and re-checks
+    // `sanitized_at` under it (wap-store `lockMembers`). Erasure never updates
+    // a camp membership, so without this lock nothing made the allocate wait:
+    // it could insert a pass after step 2e's delete and commit, leaving an
+    // invisible "Departed Burner" pass that still counted against the cap.
+    dbMock.queue([dueRequest()]);
+    queueErasure();
+
+    await sanitizeAccount(USER, REQUEST, NOW);
+
+    const lockAt = dbMock.queries.findIndex(
+      (q) =>
+        q.tx &&
+        q.kind === "select" &&
+        q.arg("from") === schema.users &&
+        q.arg("for") === "update",
+    );
+    expect(lockAt).toBeGreaterThan(-1);
+    expect(boundStrings(dbMock.queries[lockAt]!)).toContain(USER);
+    const releaseAt = dbMock.queries.findIndex(
+      (q) => q.kind === "delete" && q.arg("delete") === schema.wapAllocations,
+    );
+    expect(releaseAt).toBeGreaterThan(lockAt);
+    // The first statement of the transaction: nothing is erased unlocked.
+    expect(dbMock.queries.findIndex((q) => q.tx)).toBe(lockAt);
   });
 
   it("leaves auth_user_id alone so the tombstone stays findable", async () => {

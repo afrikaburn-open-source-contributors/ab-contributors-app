@@ -9,9 +9,13 @@
 // storage works unchanged (no migration). Each kind uses DISTINCT keys, and a
 // registration is only ever one kind, so threads never collide.
 
+import { legacyWapAsk } from "@quagga/core";
 import type { QuestionnaireResponses, SectionKey } from "@quagga/types";
 
-import type { ProjectRegistrationKind } from "./project-registration";
+import type {
+  ProjectRegistrationKind,
+  ReviewSafetyDocument,
+} from "./project-registration";
 import {
   classifySoundLevel,
   deriveCohort,
@@ -123,7 +127,9 @@ export type ProjectFieldValue =
   | { type: "yesno"; value: boolean | null }
   | { type: "uploads"; urls: string[]; noun: string }
   | { type: "acks"; ackedKeys: string[] }
-  | { type: "power"; keys: string[] };
+  | { type: "power"; keys: string[] }
+  /** `docs: null` = withheld from this viewer (said out loud, never "none"). */
+  | { type: "documents"; docs: ReviewSafetyDocument[] | null };
 
 export interface ProjectField {
   label: string;
@@ -147,6 +153,37 @@ export interface ProjectRegistrationView {
   placementNotes: string | null;
   lntPlan: string | null;
   grantsInterest: boolean | null;
+  /** `s4_work_access_passes` — the same WAP column a camp writes (CREATIVE-014). */
+  workAccessPasses: number | null;
+  /** Safety documents (CREATIVE-017); null when this viewer may not read them. */
+  safetyDocuments: ReviewSafetyDocument[] | null;
+}
+
+/**
+ * The OLD registration-form WAP count, as "Asked at registration: N" — and
+ * nothing at all when it is empty (docs/specifications/09-work-access-pass-requests.md, "The old
+ * registration-form field"). Passes are requested on the project's Passes page
+ * now, so a registration from a later edition never has one; an always-present
+ * empty row read as "this project asked for nothing" while the real requests
+ * sat in the Passes tab. Spread into a section's fields.
+ */
+function legacyWapFields(view: ProjectRegistrationView): ProjectField[] {
+  const asked = legacyWapAsk(view.workAccessPasses);
+  if (asked === null) return [];
+  return [
+    {
+      label: "Work Access Passes",
+      value: { type: "text", value: `Asked at registration: ${asked}` },
+    },
+  ];
+}
+
+function safetyField(view: ProjectRegistrationView): ProjectField {
+  return {
+    label: "Safety documents",
+    value: { type: "documents", docs: view.safetyDocuments },
+    wide: true,
+  };
 }
 
 function vehicleSections(
@@ -181,13 +218,14 @@ function vehicleSections(
     },
     {
       key: "size_logistics",
-      label: "Photos",
+      label: "Photos & crew access",
       fields: [
         {
           label: "Vehicle photos",
           value: { type: "uploads", urls: view.imageUrls, noun: "Photo" },
           wide: true,
         },
+        ...legacyWapFields(view),
       ],
     },
     {
@@ -231,6 +269,12 @@ function vehicleSections(
         },
       ],
     },
+    {
+      // The one section key a vehicle did not use — its own review thread.
+      key: "suppliers_commerce",
+      label: "Safety documents",
+      fields: [safetyField(view)],
+    },
   ];
 }
 
@@ -265,12 +309,13 @@ function artworkSections(
     },
     {
       key: "size_logistics",
-      label: "Physical footprint",
+      label: "Footprint & crew access",
       fields: [
         {
           label: "Footprint (W × D × H)",
           value: { type: "text", value: view.areaDimensions },
         },
+        ...legacyWapFields(view),
         {
           label: "Concept images",
           value: { type: "uploads", urls: view.imageUrls, noun: "Image" },
@@ -280,7 +325,9 @@ function artworkSections(
     },
     {
       key: "participation",
-      label: "Burning & power",
+      // All six section keys are taken for an artwork, so the safety evidence
+      // sits with the burn it is mostly about.
+      label: "Burning, power & safety",
       fields: [
         {
           label: "Intended to burn?",
@@ -293,6 +340,7 @@ function artworkSections(
             keys: answerStringArray(answers, "power_needs"),
           },
         },
+        safetyField(view),
       ],
     },
     {

@@ -10,6 +10,7 @@
 
 import type {
   AudienceSpec,
+  CampTenure,
   GroupKind,
   MembershipRole,
   OfficerKey,
@@ -18,6 +19,7 @@ import type {
   RoleAssignmentConsent,
 } from "@quagga/types";
 import { PROJECT_ADMIN_ROLES } from "@quagga/types";
+import type { AudienceTeamMember } from "./team-audience";
 
 /** A membership row, trimmed to what audience resolution needs. */
 export interface AudienceMembership {
@@ -25,6 +27,10 @@ export interface AudienceMembership {
   userId: string;
   groupId: string;
   role: MembershipRole;
+  /** New to / returning to THIS membership's camp (./camp-tenure). Only a
+   * project audience with a `tenure` filter reads it; a membership without
+   * one never matches such a filter (fails closed). */
+  tenure?: CampTenure;
 }
 
 /** A group row, trimmed to what audience resolution needs. */
@@ -91,6 +97,12 @@ export interface AudienceContext {
    * Optional so callers that never target suppliers still type-check; absent ⇒
    * empty (a bulletin to suppliers then reaches nobody, a valid outcome). */
   suppliers?: readonly AudienceSupplier[];
+  /** Camp team seats (`team_members`), for a project audience with
+   * `mode: "teams"` (camp announcements and meetings only). Optional: a
+   * caller that does not load them — every questionnaire and onboarding path,
+   * which refuse team audiences at their boundary — resolves a team audience
+   * to nobody, never to everyone. */
+  teamMembers?: readonly AudienceTeamMember[];
 }
 
 const LEAD_ADMIN = new Set<MembershipRole>(PROJECT_ADMIN_ROLES);
@@ -190,15 +202,44 @@ function resolveOutboundSelector(
   }
 }
 
-/** Resolve a PROJECT audience (everyone, or by custom role) to user ids. */
+/**
+ * Resolve a PROJECT audience (everyone, or by custom role) to user ids, then
+ * narrow by the optional filters (tenure, structural role). The filters are
+ * applied to the membership set FIRST, so every branch below — the baseline
+ * shortcut included — only ever sees the narrowed set.
+ */
 function resolveProjectAudience(
   ctx: AudienceContext,
-  groupId: string,
-  mode: "everyone" | "roles",
-  roleIds: readonly string[],
+  spec: Extract<AudienceSpec, { kind: "project" }>,
 ): string[] {
-  const inGroup = ctx.memberships.filter((m) => m.groupId === groupId);
+  const { groupId, mode, roleIds } = spec;
+  const tenure = spec.tenure ? new Set<CampTenure>(spec.tenure) : null;
+  const structural = spec.structuralRoles
+    ? new Set<MembershipRole>(spec.structuralRoles)
+    : null;
+  const inGroup = ctx.memberships.filter(
+    (m) =>
+      m.groupId === groupId &&
+      (structural === null || structural.has(m.role)) &&
+      // Fails closed: a tenure filter never matches an unknown tenure.
+      (tenure === null || (m.tenure !== undefined && tenure.has(m.tenure))),
+  );
   if (mode === "everyone") return inGroup.map((m) => m.userId);
+
+  if (mode === "teams") {
+    // Seats on any chosen team of THIS camp. A deleted team has no seats and
+    // reaches nobody; an archived one keeps its seats. Only a current member
+    // (`inGroup`) is ever returned, whatever seat rows the caller passed.
+    const wantedTeams = new Set(spec.teamIds ?? []);
+    if (wantedTeams.size === 0) return [];
+    const onTeam = new Set<string>();
+    for (const t of ctx.teamMembers ?? []) {
+      if (t.groupId === groupId && wantedTeams.has(t.teamId)) {
+        onTeam.add(t.userId);
+      }
+    }
+    return inGroup.filter((m) => onTeam.has(m.userId)).map((m) => m.userId);
+  }
 
   const wanted = new Set(roleIds);
   if (wanted.size === 0) return [];
@@ -305,9 +346,7 @@ export function resolveAudience(
       return finalize((ctx.suppliers ?? []).map((s) => s.userId));
     }
     case "project": {
-      return finalize(
-        resolveProjectAudience(ctx, spec.groupId, spec.mode, spec.roleIds),
-      );
+      return finalize(resolveProjectAudience(ctx, spec));
     }
   }
 }

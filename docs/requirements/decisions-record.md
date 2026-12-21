@@ -22,6 +22,7 @@ Parent document: [Requirements](requirements.md)
 - [Decision 016](decisions-record/decision-016-proposed-2027-container-app-integration.md)
 - [Decision 017](decisions-record/decision-017-accepted-spec-driven-feature-delivery.md)
 - [Decision 018](decisions-record/decision-018-accepted-requirements-corpus-moves-in-repo-superhuman-retired.md)
+- [Decision 019](decisions-record/decision-019-accepted-unified-login-with-afrikaburn-identity.md)
 
 > Decision records in this corpus record **operational** decisions: what we
 > build, for whom, and why. They are not engineering HOW records — those live

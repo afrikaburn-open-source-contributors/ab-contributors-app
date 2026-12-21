@@ -2,7 +2,9 @@ import { z } from "zod";
 import {
   CAMP_DESCRIPTION_WORD_LIMIT,
   SOUND_SCALE_VALUES,
+  SafetyDocumentList,
   isWithinWordLimit,
+  type SafetyDocumentInput,
 } from "@quagga/core";
 import { MAX_LAYOUT_UPLOADS, type QuestionnaireResponses } from "@quagga/types";
 import { VEHICLE_ACK_KEYS } from "./copy";
@@ -38,6 +40,8 @@ export const VehicleRegistrationInput = z.object({
   flameEffects: z.boolean().nullable().default(null),
   nightDriving: z.boolean().nullable().default(null),
   acks: z.array(z.enum(VEHICLE_ACK_KEYS)).default([]),
+  /** Safety documents with expiry (CREATIVE-017). Private; see @quagga/core. */
+  safetyDocuments: SafetyDocumentList,
   submit: z.boolean().default(false),
   confirmWarnings: z.boolean().default(false),
 });
@@ -56,8 +60,12 @@ export type VehicleRegistrationActionResult =
  * answer payload. Shared by create and edit so the two never drift. */
 export function buildVehiclePayload(input: VehicleRegistrationValues): {
   description: string | null;
-  columns: { imageUrls: string[]; soundLevel: string | null };
+  columns: {
+    imageUrls: string[];
+    soundLevel: string | null;
+  };
   answers: QuestionnaireResponses;
+  safetyDocuments: SafetyDocumentInput[];
 } {
   return {
     description: input.mutationDescription ?? null,
@@ -74,6 +82,7 @@ export function buildVehiclePayload(input: VehicleRegistrationValues): {
       night_driving: input.nightDriving,
       acknowledgements: [...new Set(input.acks)],
     },
+    safetyDocuments: input.safetyDocuments,
   };
 }
 

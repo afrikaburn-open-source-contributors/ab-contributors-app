@@ -4,6 +4,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import {
+  announcementPath,
   BURNER_BIO_ACTION_KEY,
   firstBlockingAction,
   canBootstrapGod,
@@ -14,6 +15,7 @@ import { db, schema } from "./db";
 import { isDatabaseConfigured } from "./config";
 import { getActiveEdition } from "./edition";
 import { getAuthenticatedUser, type AuthenticatedUser } from "./auth";
+import { firstUnacknowledgedAnnouncement } from "./announcement-gate";
 import {
   actionRoute,
   ensureRequiredAction,
@@ -75,6 +77,8 @@ async function bootstrapGod(
   }
   const org = await getOrgGroup();
   if (!org) return;
+  // former members: this is the ORG group, which is never archived (archiving
+  // is a camp operation — @quagga/core member-archive).
   const existing = await db()
     .select({ id: schema.memberships.id, role: schema.memberships.role })
     .from(schema.memberships)
@@ -96,6 +100,7 @@ async function bootstrapGod(
     // Only audit when the insert actually created the god row (no conflict).
     if (inserted[0]) await auditGodElevation(user);
   } else if (existing[0].role !== "god") {
+    // former members: the org group row read above, never archived.
     await db()
       .update(schema.memberships)
       .set({ role: "god" })
@@ -212,9 +217,30 @@ export async function pendingBlockingRoute(
 ): Promise<string | null> {
   const actions = await listRequiredActions(userId);
   const blocker = firstBlockingAction(actions);
-  if (!blocker) return null;
-  return actionRoute(blocker.actionKey) ?? "/onboarding";
+  if (blocker) return actionRoute(blocker.actionKey) ?? "/onboarding";
+  // MUST-ACKNOWLEDGE camp announcements (epic #56) gate the same way, AFTER any
+  // blocking required action (the Burner Bio and blocking questionnaires keep
+  // their priority). The gate route is the announcement's own page, which
+  // renders the tick box; acknowledging is the only way forward and signing
+  // out the only other reachable action (the shell strips its nav whenever
+  // this returns non-null — `viewerIsGated`).
+  const unacknowledged = await firstUnacknowledgedCached(userId);
+  return unacknowledged ? announcementPath(unacknowledged) : null;
 }
+
+/** Request-scoped: the layout's `viewerIsGated` and the page's `enforceGate`
+ * both ask on every gated render. */
+const firstUnacknowledgedCached = cache(async (userId: string) => {
+  try {
+    return await firstUnacknowledgedAnnouncement(userId);
+  } catch (err) {
+    // The gate must never take the app down. A read failure here leaves the
+    // member ungated for this request rather than crashing every page; the
+    // announcement is still in their inbox.
+    console.error("[gate] unacknowledged-announcement read failed", err);
+    return null;
+  }
+});
 
 /**
  * Is the CURRENT viewer behind the hard gate? For chrome, not for authorisation

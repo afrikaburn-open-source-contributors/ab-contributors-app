@@ -10,6 +10,7 @@ import {
   notificationMentionsAny,
   officerAcceptedNotification,
   officerAssignmentRequestNotification,
+  placementNotification,
   questionnaireReleasedNotification,
   registrationDecisionNotification,
   resolveBulletinAudience,
@@ -184,6 +185,12 @@ describe("preview privacy — no hard-locked fields in any payload", () => {
       wranglerName: "Sipho",
       campName: "Mad Hatters",
     }),
+    placementNotification({
+      change: { verb: "set", line: "MAH · C-14" },
+      editionName: "AfrikaBurn 2027",
+      campName: "Mad Hatters",
+      campSlug: "mad-hatters",
+    }),
     supplierStandingNotification({ standingLabel: "In Good Standing" }),
     supplierStepConfirmedNotification({ stepLabel: "Deposit received" }),
     bulletinNotification({
@@ -245,6 +252,63 @@ describe("questionnaire release blocking flag", () => {
   });
 });
 
+describe("placementNotification (epic #48)", () => {
+  it("says `set` on a first assignment, naming the edition, linking to the camp page", () => {
+    expect(
+      placementNotification({
+        change: { verb: "set", line: "MAH · C-14" },
+        editionName: "AfrikaBurn 2027",
+        campName: "Mad Hatters",
+        campSlug: "mad-hatters",
+      }),
+    ).toEqual({
+      kind: "registration",
+      title: "AfrikaBurn 2027 placement set: MAH · C-14",
+      body: "Mad Hatters",
+      link: "/camps/mad-hatters",
+    });
+  });
+
+  it("says `changed` on a revision", () => {
+    const p = placementNotification({
+      change: { verb: "changed", line: "MAH · C-15" },
+      editionName: "AfrikaBurn 2027",
+      campName: "Mad Hatters",
+      campSlug: "mad-hatters",
+    });
+    expect(p.title).toBe("AfrikaBurn 2027 placement changed: MAH · C-15");
+  });
+
+  it("says `removed` when the placement was cleared, with no dangling colon", () => {
+    const p = placementNotification({
+      change: { verb: "removed", line: "" },
+      editionName: "AfrikaBurn 2027",
+      campName: "Mad Hatters",
+      campSlug: "mad-hatters",
+    });
+    expect(p.title).toBe("AfrikaBurn 2027 placement removed");
+    expect(p.body).toBe("Mad Hatters");
+  });
+
+  it("names whichever edition it is given — an old edition never reads as current", () => {
+    const p = placementNotification({
+      change: { verb: "changed", line: "MAH · C-15" },
+      editionName: "AfrikaBurn 2026",
+      campName: "Mad Hatters",
+    });
+    expect(p.title).toBe("AfrikaBurn 2026 placement changed: MAH · C-15");
+  });
+
+  it("is a kind that emails immediately (Ryan, 28 Sep 2026)", () => {
+    const p = placementNotification({
+      change: { verb: "removed", line: "" },
+      editionName: "AfrikaBurn 2027",
+      campName: "Mad Hatters",
+    });
+    expect(shouldSendImmediateEmail(p.kind)).toBe(true);
+  });
+});
+
 // --- Immediate-email gating ----------------------------------------------
 
 describe("shouldSendImmediateEmail", () => {
@@ -267,6 +331,7 @@ describe("shouldSendImmediateEmail", () => {
       "supplier",
       "security",
       "wrangler",
+      "shift",
     ] as const) {
       expect(shouldSendImmediateEmail(kind)).toBe(false);
     }

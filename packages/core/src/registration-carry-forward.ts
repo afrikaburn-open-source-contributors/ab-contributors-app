@@ -1,5 +1,14 @@
-import type { SectionKey } from "@quagga/types";
-import { SECTION_LABELS, formForSection } from "@quagga/types";
+import type {
+  MembershipRole,
+  RegistrationStatus,
+  SectionKey,
+} from "@quagga/types";
+import {
+  FIRE_KIND_LABELS,
+  PROJECT_ADMIN_ROLES,
+  SECTION_LABELS,
+  formForSection,
+} from "@quagga/types";
 
 // Previous-year duplication + change comparison (roadmap R1, "the flagship
 // fewer-forms feature": returning camps confirm deltas instead of re-entering).
@@ -67,6 +76,10 @@ export interface CarryForwardFields {
   s4WorkAccessPasses?: number | null;
   s4AreaDimensions?: string | null;
   s4LayoutUploadUrls?: readonly string[] | null;
+  s4HasGenerator?: boolean | null;
+  s4HasFire?: boolean | null;
+  s4FireKinds?: readonly string[] | null;
+  s4HasGasOrFuel?: boolean | null;
   s5AmplifiedMusic?: string | null;
   s5SoundPlan?: string | null;
   s5PlacementFirstChoice?: string | null;
@@ -102,6 +115,10 @@ const FIELD_SECTION: Record<CarryForwardField, SectionKey> = {
   s4WorkAccessPasses: "size_logistics",
   s4AreaDimensions: "size_logistics",
   s4LayoutUploadUrls: "size_logistics",
+  s4HasGenerator: "size_logistics",
+  s4HasFire: "size_logistics",
+  s4FireKinds: "size_logistics",
+  s4HasGasOrFuel: "size_logistics",
   s5AmplifiedMusic: "sound_placement",
   s5SoundPlan: "sound_placement",
   s5PlacementFirstChoice: "sound_placement",
@@ -135,6 +152,10 @@ const FIELD_LABELS: Record<CarryForwardField, string> = {
   s4WorkAccessPasses: "Work Access Passes",
   s4AreaDimensions: "Area dimensions",
   s4LayoutUploadUrls: "Layout uploads",
+  s4HasGenerator: "Generator",
+  s4HasFire: "Fire",
+  s4FireKinds: "Kinds of fire",
+  s4HasGasOrFuel: "Gas or fuel",
   s5AmplifiedMusic: "Amplified sound level",
   s5SoundPlan: "Sound plan",
   s5PlacementFirstChoice: "Placement — first choice",
@@ -297,6 +318,27 @@ export function diffRegistrations(
   });
 }
 
+/**
+ * A stored answer as a person should read it in the diff. Most fields are
+ * already words; the fire kinds are STORAGE KEYS (`braai_brazier`), a mirror
+ * contract (docs/specifications/17-registration-power-fire-gas-water.md), so they become the labels the
+ * form showed. An unknown key is kept as it is rather than dropped. Both apps'
+ * diffs render through this, so camp and reviewer read the same words.
+ */
+export function displayValueForField(
+  field: CarryForwardField,
+  value: unknown,
+): unknown {
+  if (field === "s4FireKinds" && Array.isArray(value)) {
+    return value.map((key) =>
+      typeof key === "string" && key in FIRE_KIND_LABELS
+        ? FIRE_KIND_LABELS[key as keyof typeof FIRE_KIND_LABELS]
+        : key,
+    );
+  }
+  return value;
+}
+
 /** Just the fields that moved — what a reviewer actually wants to read. */
 export function changedFields(
   prior: CarryForwardFields,
@@ -315,4 +357,190 @@ export function summarizeChanges(
   const moved = changes.filter((c) => c.kind !== "unchanged").length;
   if (moved === 0) return `No changes since ${priorYear}`;
   return `${moved} change${moved === 1 ? "" : "s"} since ${priorYear}`;
+}
+
+// ── PART TWO: WHICH PRIOR, AND WHO MAY SEE IT (epic #50) ────────────────────
+//
+// Part one offered only the single most recent registration, and compared years
+// only on the reviewer's side and only when the draft had been carried forward.
+// Part two widens both, and every widening is a question of WHICH ROW — so the
+// choice lives here, pure and tested, and the stores only fetch candidates.
+//
+// NONE OF THIS MARKS ANYTHING COMPLETE. Choosing an older source, reading a past
+// registration and looking at a diff are all reads or typing aids; the rollover
+// rule above (pre-filled is not complete) is untouched, and the store test
+// "marks NO section complete" covers the chosen-source path too.
+
+/**
+ * The minimum a candidate prior registration must carry for the rules below.
+ * Stores pass richer rows; the generic helpers hand the same rows back.
+ */
+export interface PriorRegistrationRef {
+  registrationId: string;
+  groupId: string;
+  editionYear: number;
+  /** Set each time the camp submits it; never cleared. Null for a
+   * never-sent draft. */
+  submittedAt: Date | null;
+  /** Where the row ended up — decides whether its text is still exactly what
+   * was last submitted (`holdsSubmittedVersion`). */
+  status: RegistrationStatus;
+}
+
+/** The registration being written or reviewed — the "now" side of a pair. */
+export interface RegistrationTarget {
+  groupId: string;
+  editionYear: number;
+}
+
+/**
+ * May `source` seed `target`'s draft? (PREVYR-014: "any prior edition", not
+ * only the latest.)
+ *
+ * SAME CAMP. The chosen id arrives from the client, so it is an assertion to be
+ * checked, not a fact: without this a lead could name another camp's
+ * registration id and copy that camp's LNT plan and alt-contact phone into their
+ * own draft.
+ *
+ * STRICTLY EARLIER EDITION. The current edition's own row is not a "prior", and a
+ * later one cannot exist legitimately — accepting either would let the feature
+ * copy a row into itself or run backwards in time.
+ */
+export function isValidCarryForwardSource(
+  source: RegistrationTarget,
+  target: RegistrationTarget,
+): boolean {
+  return (
+    source.groupId === target.groupId &&
+    Number.isInteger(source.editionYear) &&
+    Number.isInteger(target.editionYear) &&
+    source.editionYear < target.editionYear
+  );
+}
+
+/** True once the camp sent it to AfrikaBurn at least once. */
+export function wasSubmitted(ref: { submittedAt: Date | null }): boolean {
+  return ref.submittedAt !== null;
+}
+
+/**
+ * The statuses in which a submitted row's text CANNOT have moved since it was
+ * last submitted: the wizard is read-only in all of them, and the only ways in
+ * are a submit or AfrikaBurn acting on one.
+ *
+ * Deliberately NOT here:
+ *   · `draft` / `changes_requested` — the wizard autosaves into both, and
+ *     `submitted_at` is never cleared, so a row sent back for changes (or
+ *     withdrawn and reopened) and then edited holds words nobody sent.
+ *   · `withdrawn` — reachable from `changes_requested` and from a reopened
+ *     `draft`, so it may carry those same unsent edits. A withdrawal straight
+ *     from `submitted` is clean, but the row does not say which it was.
+ *
+ * There is no version history table, so for those rows the last SUBMITTED text
+ * is simply not retained; a caller says so rather than presenting the row as
+ * what AfrikaBurn received.
+ */
+export const SUBMITTED_VERSION_STATUSES: readonly RegistrationStatus[] = [
+  "submitted",
+  "under_review",
+  "approved",
+  "rejected",
+];
+
+/**
+ * Does this row's text match what the camp last sent AfrikaBurn? True only for
+ * a submitted row in a status the wizard cannot write
+ * (`SUBMITTED_VERSION_STATUSES`).
+ */
+export function holdsSubmittedVersion(ref: {
+  submittedAt: Date | null;
+  status: RegistrationStatus;
+}): boolean {
+  return wasSubmitted(ref) && SUBMITTED_VERSION_STATUSES.includes(ref.status);
+}
+
+/**
+ * The camp's past registrations, newest edition first (PREVYR-001, -011).
+ *
+ * A row here was submitted at least once, but its text is only guaranteed to be
+ * the submitted version when `holdsSubmittedVersion` says so — a row later sent
+ * back, withdrawn or reopened may carry edits nobody sent. The history pages
+ * label those instead of calling them "what was submitted".
+ *
+ * ONLY WHAT WAS SUBMITTED. "Past registrations" is the record of what the camp
+ * sent AfrikaBurn in earlier years; a draft that never left the camp's hands was
+ * never a registration anyone decided on, and listing it beside approved ones
+ * would present an abandoned sketch as history. (It can still be CHOSEN as a
+ * carry-forward source — that is a typing aid, and the camp's own words are the
+ * point of it; see `findCarryForwardSource` in apps/web.)
+ *
+ * Rows from another camp, or from this or a later edition, are dropped even if a
+ * store hands them over — the filter is the guard, not the query.
+ */
+export function pastSubmittedRegistrations<T extends PriorRegistrationRef>(
+  candidates: readonly T[],
+  target: RegistrationTarget,
+): T[] {
+  return candidates
+    .filter((c) => isValidCarryForwardSource(c, target) && wasSubmitted(c))
+    .sort((a, b) => b.editionYear - a.editionYear);
+}
+
+/**
+ * Why a comparison is against the row it is against — the copy differs:
+ *
+ *   · `carried_forward` — the draft was seeded from this row, so the diff is
+ *     "what the camp changed from the text it started with".
+ *   · `previous_edition` — the camp typed this year fresh (or its source row is
+ *     gone); the diff is against its most recent prior edition whose text is
+ *     still exactly what was submitted (`holdsSubmittedVersion`).
+ */
+export type ComparisonBasis = "carried_forward" | "previous_edition";
+
+/**
+ * Which prior registration a year-on-year comparison should read, or null when
+ * there is none to compare against (a first-time camp).
+ *
+ * The carried-forward source wins when it is still a valid prior of the same
+ * camp: it is what the camp was actually editing. Otherwise match on camp +
+ * previous edition — the newest earlier edition whose row still holds what the
+ * camp SUBMITTED. A never-submitted draft is not a fair "last year" to hold a
+ * reviewer's diff against; nobody at AfrikaBurn ever read it — and nor is a
+ * submitted row later edited and never resubmitted, for the same reason.
+ */
+export function selectComparisonPrior<T extends PriorRegistrationRef>(input: {
+  current: RegistrationTarget & { carriedForwardFromId: string | null };
+  candidates: readonly T[];
+}): { prior: T; basis: ComparisonBasis } | null {
+  const { current, candidates } = input;
+  if (current.carriedForwardFromId) {
+    const carried = candidates.find(
+      (c) => c.registrationId === current.carriedForwardFromId,
+    );
+    if (carried && isValidCarryForwardSource(carried, current)) {
+      return { prior: carried, basis: "carried_forward" };
+    }
+  }
+  // Only a row whose text is still exactly what AfrikaBurn received — the
+  // newest such edition. A row sent back and edited, or withdrawn, would hold
+  // the reviewer's diff against words no reviewer ever read.
+  const [previous] = pastSubmittedRegistrations(candidates, current).filter(
+    holdsSubmittedVersion,
+  );
+  return previous ? { prior: previous, basis: "previous_edition" } : null;
+}
+
+/**
+ * May this camp role read the camp's registrations — this year's workspace AND
+ * the past ones (PREVYR-001)?
+ *
+ * EXACTLY THE AUDIENCE THAT CAN ALREADY SEE THE REGISTRATION. The past
+ * registrations hold the same answers as the current one — alternate-contact and
+ * LNT-lead phone numbers among them — so widening "history" beyond the camp's
+ * leads and admins would be a new disclosure of old data. A plain member, a
+ * custom-role holder or a non-member reads nothing here. `null` is "not a member
+ * of this camp".
+ */
+export function canViewCampRegistration(role: MembershipRole | null): boolean {
+  return role !== null && PROJECT_ADMIN_ROLES.includes(role);
 }

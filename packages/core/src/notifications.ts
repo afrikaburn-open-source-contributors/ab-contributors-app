@@ -21,6 +21,7 @@ import type {
   RegistrationStatus,
 } from "@quagga/types";
 import { resolveAudience, type AudienceContext } from "./audience";
+import type { PlacementChange } from "./placement-codes";
 
 // Re-export the payload shapes so consumers can pull them (and the row type
 // below) from a single @quagga/core import.
@@ -144,6 +145,34 @@ export function wranglerAssignedNotification(input: {
     kind: "wrangler",
     title: `${input.wranglerName} from the theme camp leads team is now your wrangler`,
     body: `They'll help ${input.campName} through the process.`,
+    link: input.campSlug ? `/camps/${input.campSlug}` : null,
+  };
+}
+
+/**
+ * 🎉 AfrikaBurn set, changed or removed a camp's placement — its camp code
+ * and/or erf (epic #48). Built from a `placementChange` result, so "nothing
+ * new" never reaches this function. Kind `registration` because the placement
+ * lives on the camp's registration — which is also what earns it an immediate
+ * email (`shouldSendImmediateEmail("registration")`). The EDITION leads the
+ * title (Ryan, 28 Sep 2026) so a notice about an old edition's placement can
+ * never read as the current one; the camp name is the body so a lead of two
+ * camps knows which one moved.
+ */
+export function placementNotification(input: {
+  change: PlacementChange;
+  editionName: string;
+  campName: string;
+  campSlug?: string | null;
+}): NotificationPayload {
+  const { verb, line } = input.change;
+  return {
+    kind: "registration",
+    title:
+      verb === "removed"
+        ? `${input.editionName} placement removed`
+        : `${input.editionName} placement ${verb}: ${line}`,
+    body: input.campName,
     link: input.campSlug ? `/camps/${input.campSlug}` : null,
   };
 }
@@ -312,17 +341,23 @@ export function buildBulletinNotifications(
 // --- Email gating --------------------------------------------------------
 
 /**
- * Immediate transactional email is sent ONLY for registration decisions and
- * BLOCKING questionnaire releases (docs/technical-spec/11-bulletins-and-notifications.md §Email). Every
+ * Immediate transactional email is sent ONLY for registration decisions (and
+ * placement changes, which share the `registration` kind) and BLOCKING
+ * questionnaire releases (docs/technical-spec/11-bulletins-and-notifications.md §Email). Every
  * other notification waits for the daily unread digest. In-app is the source of
  * truth (offline law) — email is a courtesy nudge.
  */
 export function shouldSendImmediateEmail(
   kind: NotificationKind,
-  opts?: { blocking?: boolean },
+  opts?: { blocking?: boolean; mustAcknowledge?: boolean },
 ): boolean {
   if (kind === "registration") return true;
   if (kind === "questionnaire") return opts?.blocking === true;
+  // A MUST-ACKNOWLEDGE camp announcement (epic #56) is a gate in front of the
+  // recipient's app — the announcement analogue of a blocking questionnaire —
+  // so it earns the same immediate nudge. Ordinary (feed) announcements and
+  // org bulletins wait for the digest.
+  if (kind === "bulletin") return opts?.mustAcknowledge === true;
   return false;
 }
 

@@ -55,6 +55,9 @@ export const DEPARTED_BURNER_NAME = "Departed Burner";
 export interface UserSanitizationPatch {
   email: null;
   username: null;
+  /** The profile photo's blob key (epic #68). A face is personal information;
+   * the app deletes the blob itself before this patch lands. */
+  avatarKey: null;
   sanitizedAt: Date;
 }
 
@@ -67,7 +70,7 @@ export function buildUserSanitizationPatch(
   _userId: string,
   at: Date,
 ): UserSanitizationPatch {
-  return { email: null, username: null, sanitizedAt: at };
+  return { email: null, username: null, avatarKey: null, sanitizedAt: at };
 }
 
 /**
@@ -128,6 +131,10 @@ export type BurnerBioSanitizationPatch = Record<SanitizedBioNullField, null> & {
   greenDotTraining: null;
   firstTime: false;
   privacyFlags: Record<string, boolean>;
+  // Epic #68: reset to the private defaults — a departed account is reachable
+  // by nobody and listed nowhere.
+  contactable: "nobody";
+  listedInCampPeople: false;
   updatedAt: Date;
 };
 
@@ -154,6 +161,8 @@ export function buildBioSanitizationPatch(
     greenDotTraining: null,
     firstTime: false,
     privacyFlags: {},
+    contactable: "nobody",
+    listedInCampPeople: false,
     updatedAt: at,
   };
 }
@@ -189,6 +198,19 @@ export const SANITIZATION_PURGED_TABLES = [
   "profile_keys",
   "email_change_requests",
   "security_events",
+  // Direct messages (epic #69): the account's OWN sent messages are deleted
+  // whatever the conversation's timer says, and its blocks (in both
+  // directions) go with it. The other participant's messages are theirs and
+  // stay. A report's COPY of a message is the documented exception — it keeps
+  // its own fixed retention (@quagga/core `REPORT_COPY_RETENTION_DAYS`) so
+  // deleting an account cannot erase the evidence of a report against it.
+  "messages",
+  "user_blocks",
+  // Camp logistics (epic #55): the account's own build/strike/arrival/
+  // departure plans. Keyed by membership, and memberships are PRESERVED, so the
+  // FK cascade never fires — the rows are deleted explicitly. Where somebody
+  // will be and when is personal; a departed account's dates help no lead.
+  "membership_logistics",
 ] as const;
 
 /**

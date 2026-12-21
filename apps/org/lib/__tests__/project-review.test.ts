@@ -19,6 +19,8 @@ const EMPTY_VIEW: ProjectRegistrationView = {
   placementNotes: null,
   lntPlan: null,
   grantsInterest: null,
+  workAccessPasses: null,
+  safetyDocuments: null,
 };
 
 describe("answer coercers — malformed jsonb degrades, never throws", () => {
@@ -224,5 +226,66 @@ describe("per-kind vocabulary", () => {
     );
     expect(officersCopy("artwork").title.toLowerCase()).not.toContain("camp");
     expect(officersCopy("theme_camp").title).toBe("Camp officers");
+  });
+});
+
+describe("creative-project parity on the review (epic #52)", () => {
+  const DOC = {
+    title: "Structural sign-off",
+    url: "https://blob.example/structural.pdf",
+    expiresOn: "2027-12-31",
+    validity: "valid" as const,
+  };
+
+  function fieldsOf(
+    kind: "mutant_vehicle" | "artwork",
+    view: ProjectRegistrationView,
+  ) {
+    return buildProjectSections(kind, "X", view, null).flatMap((s) => s.fields);
+  }
+
+  it.each(["mutant_vehicle", "artwork"] as const)(
+    "%s shows the old form's WAP count as 'Asked at registration', and an empty one not at all",
+    (kind) => {
+      // docs/specifications/09-work-access-pass-requests.md "The old registration-form field": passes are asked
+      // on the Passes page now, so a later edition's registration has no
+      // count. An always-present blank row read as "asked for nothing".
+      const wapRows = (view: ProjectRegistrationView) =>
+        fieldsOf(kind, view).filter((f) => /work access pass/i.test(f.label));
+      const asked = wapRows({ ...EMPTY_VIEW, workAccessPasses: 6 });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.value).toEqual({
+        type: "text",
+        value: "Asked at registration: 6",
+      });
+      expect(wapRows(EMPTY_VIEW)).toEqual([]);
+      expect(wapRows({ ...EMPTY_VIEW, workAccessPasses: 0 })).toEqual([]);
+    },
+  );
+
+  it.each(["mutant_vehicle", "artwork"] as const)(
+    "%s carries the safety documents, or null when withheld",
+    (kind) => {
+      const shown = fieldsOf(kind, {
+        ...EMPTY_VIEW,
+        safetyDocuments: [DOC],
+      }).find((f) => f.value.type === "documents")!;
+      expect(shown.value).toEqual({ type: "documents", docs: [DOC] });
+      const withheld = fieldsOf(kind, EMPTY_VIEW).find(
+        (f) => f.value.type === "documents",
+      )!;
+      expect(withheld.value).toEqual({ type: "documents", docs: null });
+    },
+  );
+
+  it("a vehicle still uses six distinct section keys", () => {
+    const keys = buildProjectSections(
+      "mutant_vehicle",
+      "X",
+      EMPTY_VIEW,
+      null,
+    ).map((s) => s.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toContain("suppliers_commerce");
   });
 });

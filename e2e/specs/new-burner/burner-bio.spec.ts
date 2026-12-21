@@ -122,17 +122,49 @@ test.describe("new burner · Burner Bio", () => {
     }
 
     // Advance to the Privacy review step, where the hard-lock is even starker:
-    // the locked classes have NO switch at all, just a "Locked private" chip,
-    // while a public-eligible field (home city) still has a working switch.
+    // the locked classes have NO control at all, just a "Locked private" chip,
+    // while a public-eligible field (home city) has its three-way level control
+    // (epic #68: Only me / Camp mates / Public, one radio each).
     await webPage.getByRole("button", { name: "Save & continue" }).click(); // → burns
     await webPage.getByRole("button", { name: "Save & continue" }).click(); // → privacy
     await expect(webPage.getByText(/locked private/i).first()).toBeVisible();
+    await expect(
+      webPage.getByRole("radio", { name: /home city/i }),
+    ).toHaveCount(3);
+    // Neither the phone nor medical can be offered to camp mates or anyone.
+    await expect(webPage.getByRole("radio", { name: /phone/i })).toHaveCount(0);
+    await expect(webPage.getByRole("radio", { name: /medical/i })).toHaveCount(
+      0,
+    );
     await expect(webPage.getByRole("switch", { name: /phone/i })).toHaveCount(
       0,
     );
-    await expect(
-      webPage.getByRole("switch", { name: /home city/i }),
-    ).toHaveCount(1);
+  });
+});
+
+test.describe("new burner · Burner Bio step navigation", () => {
+  // Issue #33: the action row sits at the bottom of a long step, and the next
+  // step used to open scrolled to ITS bottom, so the burner had to scroll up to
+  // find what they were being asked.
+  test("a completed step opens the next one at its top", async ({
+    webPage,
+  }) => {
+    await signUpBurner(webPage);
+    await webPage.goto("/onboarding");
+    await webPage.getByRole("button", { name: "Get started" }).click();
+    await expect(webPage.getByText("Step 2 of 5")).toBeVisible();
+
+    // Reach the action row the way a burner does: at the bottom of the page.
+    // Asserted, so the test cannot pass on a page too short to scroll.
+    const next = webPage.getByRole("button", { name: "Save & continue" });
+    await next.scrollIntoViewIfNeeded();
+    await expect(webPage.getByText("Step 2 of 5")).not.toBeInViewport();
+
+    await next.click();
+
+    // PRESENT first (the burns step rendered), then where the view is.
+    await expect(webPage.getByLabel(/a bit about you/i)).toBeVisible();
+    await expect(webPage.getByText("Step 3 of 5")).toBeInViewport();
   });
 });
 

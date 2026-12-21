@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import {
   assessDeletionEligibility,
   buildSanitizationPlan,
@@ -9,9 +9,16 @@ import {
 } from "@quagga/core";
 
 import { buildDeletionGuardContext } from "@/lib/account";
+import { removeFromAllTeams } from "@/lib/camp-teams-store";
+import { removeAllMemberRecords } from "@/lib/member-records-store";
 import { db, schema, withTransaction } from "@/lib/db";
 import { isDatabaseConfigured } from "@/lib/config";
 import { sendEmail } from "@/lib/email";
+import { deleteAvatarBlob } from "@/lib/avatar-store";
+import {
+  deleteReceiptBlob,
+  deleteReceiptBlobQuietly,
+} from "@/lib/camp-receipt-blob";
 
 // The sanitization runner — the business end of account deletion
 // (docs/technical-spec/02-accounts-and-account-security.md §Deletion, the Camp 404 "Lost Cat" precedent).
@@ -166,6 +173,7 @@ export async function sanitizeAccount(
     .select({
       email: schema.users.email,
       authUserId: schema.users.authUserId,
+      avatarKey: schema.users.avatarKey,
       sanitizedAt: schema.users.sanitizedAt,
     })
     .from(schema.users)
@@ -175,6 +183,8 @@ export async function sanitizeAccount(
 
   const farewellAddress = user.email;
 
+  // former members: the plan counts every row the account holds, archived ones
+  // included — they are kept by sanitization exactly like current ones.
   const [{ memberships } = { memberships: 0 }] = await handle
     .select({ memberships: sql<number>`count(*)::int` })
     .from(schema.memberships)
@@ -192,10 +202,89 @@ export async function sanitizeAccount(
     membershipCount: Number(memberships),
   });
 
+  // 1b. THE PROFILE PHOTO (epic #68). A face is personal information, and it
+  //     lives OUTSIDE the database, so no transaction can erase it — the blob is
+  //     deleted here, BEFORE the transaction, and a failure stops the whole
+  //     sanitization (the request stays pending and the next sweep retries).
+  //     The other order would commit a tombstone saying "erased" while the
+  //     photo still sat in the store with nothing pointing at it — an orphan no
+  //     later sweep could ever find. Deleting first means the worst case is a
+  //     missing blob behind a key the transaction then nulls anyway (`del` is
+  //     idempotent, so a retry is harmless).
+  if (user.avatarKey) {
+    try {
+      await deleteAvatarBlob(userId, user.avatarKey);
+    } catch (err) {
+      return {
+        ...base,
+        error: `Could not delete the profile photo, so nothing was erased: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      };
+    }
+  }
+
+  // 1c'. CLAIM RECEIPTS (camp money, docs/specifications/11-camp-budget-dues-and-claims.md). A photo of a
+  //     till slip in a member's name is theirs, and like the profile photo it
+  //     lives outside the database — so it is deleted HERE, before the
+  //     transaction, and a failure stops the whole sanitization (the request
+  //     stays pending; the next sweep retries). The amounts stay: the camp's
+  //     books must still add up, attributed to "Deleted account".
+  const claimReceipts = await handle
+    .select({
+      groupId: schema.campClaims.groupId,
+      receiptKey: schema.campClaims.receiptKey,
+    })
+    .from(schema.campClaims)
+    .where(
+      and(
+        eq(schema.campClaims.claimantUserId, userId),
+        isNotNull(schema.campClaims.receiptKey),
+      ),
+    );
+  const deletedReceipts = new Set<string>();
+  for (const r of claimReceipts) {
+    if (!r.receiptKey) continue;
+    try {
+      await deleteReceiptBlob(r.groupId, r.receiptKey);
+      deletedReceipts.add(r.receiptKey);
+    } catch (err) {
+      return {
+        ...base,
+        error: `Could not delete a claim receipt, so nothing was erased: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      };
+    }
+  }
+  // Receipts attached between the read above and the users-row lock below
+  // (the claim writes lock the same row FOR SHARE, so none can land after
+  // it): found again inside the transaction and deleted after it commits.
+  const lateReceipts: { groupId: string; key: string }[] = [];
+
   // Steps 2–5 + the request/audit writes all commit as ONE transaction, so the
   // POPIA erasure is all-or-nothing. Ordering within it still follows the notes
   // above (foreign keys; tombstone last).
   await withTransaction(async (tx) => {
+    // 1c. LOCK THE ACCOUNT ROW FIRST, before anything keyed by its memberships
+    //     is erased. Writers that hand this person something by MEMBERSHIP
+    //     (a Work Access Pass: apps/web/lib/wap-store.ts `lockMembers`) take
+    //     `FOR SHARE` on this same row and re-check `sanitized_at` under it.
+    //     Without this lock nothing made them wait: sanitization never UPDATEs
+    //     a camp membership row, so a lead's allocate could read `sanitized_at`
+    //     as NULL from its snapshot after step 2e had already run, insert a
+    //     pass, and commit — an invisible "Departed Burner" pass the lead could
+    //     not remove that still counted against the cap. With it, whichever
+    //     transaction locks first wins cleanly: a writer that got here first
+    //     commits and step 2e (a later statement) deletes what it wrote; a
+    //     writer that comes second waits, re-reads the tombstoned row, and is
+    //     refused.
+    await tx
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .for("update");
+
     // 2. Purge the secrets-and-context tables. Nothing references these rows.
     //    `security_events` holds captured IP/user-agent (personal data), so it is
     //    erased with the account (plan.purgedTables).
@@ -208,6 +297,149 @@ export async function sanitizeAccount(
     await tx
       .delete(schema.securityEvents)
       .where(eq(schema.securityEvents.userId, userId));
+
+    // 2b. DIRECT MESSAGES (epic #69). Every message this account SENT is
+    //     hard-deleted, whatever its conversation's timer says — the timer is a
+    //     ceiling on how long a message lives, never a floor that outlasts the
+    //     person. The other participant's own messages are theirs and stay (the
+    //     conversation then shows the "Departed Burner" stub, and nobody can
+    //     post into it: @quagga/core `canSendMessage`). Blocks go in both
+    //     directions. A REPORT'S COPY of this account's messages is kept to its
+    //     own fixed retention on purpose, so deleting an account cannot erase
+    //     the evidence of a report against it.
+    await tx
+      .delete(schema.messages)
+      .where(eq(schema.messages.senderId, userId));
+    await tx
+      .delete(schema.userBlocks)
+      .where(
+        or(
+          eq(schema.userBlocks.blockerId, userId),
+          eq(schema.userBlocks.blockedId, userId),
+        ),
+      );
+
+    // 2c. CAMP LOGISTICS (epic #55). Build/strike/arrival/departure plans are
+    //     keyed by MEMBERSHIP, and memberships are preserved on purpose, so the
+    //     schema's cascade never fires here — the rows go explicitly, every
+    //     edition's. Where a person will be and when is theirs, and a departed
+    //     account's dates on a lead's roster help nobody.
+    await tx.delete(schema.membershipLogistics).where(
+      inArray(
+        schema.membershipLogistics.membershipId,
+        // former members: erased too — a former camp's copy of where this
+        // person would be is no more the camp's to keep than a current one.
+        tx
+          .select({ id: schema.memberships.id })
+          .from(schema.memberships)
+          .where(eq(schema.memberships.userId, userId)),
+      ),
+    );
+
+    // 2d. CAMP SHIFTS (epic #57). Spots are keyed by membership too, so they
+    //     go explicitly: a "Departed Burner" holding the tea bar on Thursday
+    //     is a gap nobody can see. Hand-on requests to them are cancelled.
+    await tx.delete(schema.shiftAssignments).where(
+      inArray(
+        schema.shiftAssignments.membershipId,
+        // former members: a former camp's spots are released too.
+        tx
+          .select({ id: schema.memberships.id })
+          .from(schema.memberships)
+          .where(eq(schema.memberships.userId, userId)),
+      ),
+    );
+    await tx
+      .update(schema.shiftAssignments)
+      .set({ handoverToMembershipId: null })
+      .where(
+        inArray(
+          schema.shiftAssignments.handoverToMembershipId,
+          // former members: requests to a former membership are cancelled too.
+          tx
+            .select({ id: schema.memberships.id })
+            .from(schema.memberships)
+            .where(eq(schema.memberships.userId, userId)),
+        ),
+      );
+
+    // 2e. WORK ACCESS PASSES (feature-source epic #53). Keyed by membership as well: a
+    //     "Departed Burner" cannot be let onto site, so their passes go back
+    //     to the projects that held them, every edition's.
+    await tx.delete(schema.wapAllocations).where(
+      inArray(
+        schema.wapAllocations.membershipId,
+        // former members: their passes are released too.
+        tx
+          .select({ id: schema.memberships.id })
+          .from(schema.memberships)
+          .where(eq(schema.memberships.userId, userId)),
+      ),
+    );
+
+    // 2f. CAMP MONEY (docs/specifications/11-camp-budget-dues-and-claims.md). The AMOUNTS stay — every
+    //     camp's books must still add up, so dues, payments and claims keep
+    //     their rows and read "Deleted account". What goes is what is about
+    //     the person: a claim's description, receipt and decision note, the
+    //     reason their dues differ, and the money person's note on a payment
+    //     from them. Every camp's, every edition's, former memberships too.
+    const lockedReceipts = await tx
+      .select({
+        groupId: schema.campClaims.groupId,
+        receiptKey: schema.campClaims.receiptKey,
+      })
+      .from(schema.campClaims)
+      .where(
+        and(
+          eq(schema.campClaims.claimantUserId, userId),
+          isNotNull(schema.campClaims.receiptKey),
+        ),
+      )
+      .for("update");
+    for (const r of lockedReceipts) {
+      if (r.receiptKey && !deletedReceipts.has(r.receiptKey)) {
+        lateReceipts.push({ groupId: r.groupId, key: r.receiptKey });
+      }
+    }
+    await tx
+      .update(schema.campClaims)
+      .set({
+        description: null,
+        decisionNote: null,
+        receiptKey: null,
+        receiptContentType: null,
+        updatedAt: now,
+      })
+      .where(eq(schema.campClaims.claimantUserId, userId));
+    await tx
+      .update(schema.memberDues)
+      .set({ reason: null, updatedAt: now })
+      .where(eq(schema.memberDues.userId, userId));
+    await tx
+      .update(schema.duesPayments)
+      .set({ note: null })
+      .where(eq(schema.duesPayments.userId, userId));
+
+    // 2g. CAMP MEETINGS (docs/specifications/13-camp-meetings-and-calendar.md). "Who came" is a record
+    //     about the person, so their ticks go, every camp's and edition's.
+    //     What they WROTE — a meeting's title, agenda and notes — is the
+    //     camp's record and stays; their name on it reads as a departed
+    //     account through the users row.
+    await tx
+      .delete(schema.campMeetingAttendees)
+      .where(eq(schema.campMeetingAttendees.userId, userId));
+
+    // 2h. CAMP TEAMS (docs/specifications/14-camp-teams-and-team-chat.md). Off every team in every camp
+    //     and out of every team chat. What they wrote there went with 2b
+    //     (every message this account sent); a direct chat's participant row
+    //     stays, so the other person still sees the "Departed Burner" stub.
+    await removeFromAllTeams(tx, userId);
+
+    // 2i. MEMBER RECORDS (docs/specifications/16-member-notes-and-duplicate-hints.md). Every camp's private
+    //     notes about this person, and every "not the same person" dismissal
+    //     naming them. Notes they WROTE about others are the camp's record and
+    //     stay; the author reads as a departed account through the users row.
+    await removeAllMemberRecords(tx, userId);
 
     // 3. Erase every bio row (one per edition). The plan's patch nulls all
     //    personal columns including the hard-locked classes, and replaces the
@@ -306,6 +538,7 @@ export async function sanitizeAccount(
     //    that grants nothing.
     //    `org_role_assignments` is keyed by MEMBERSHIP, not by user, so the
     //    memberships have to be resolved first.
+    // former members: the org group is never archived, and every org row goes.
     const orgMemberships = await tx
       .select({ id: schema.memberships.id })
       .from(schema.memberships)
@@ -329,6 +562,7 @@ export async function sanitizeAccount(
         )
         .returning({ orgRoleId: schema.orgRoleAssignments.orgRoleId });
       releasedOrgRoleIds = revoked.map((r) => r.orgRoleId);
+      // former members: the org rows resolved above, never archived.
       await tx
         .update(schema.memberships)
         .set({ role: "member" })
@@ -395,6 +629,12 @@ export async function sanitizeAccount(
       meta: plan.audit.meta,
     });
   });
+
+  // A receipt attached in the window before the lock: its key is nulled in
+  // the transaction above; the file goes now (best effort, logged).
+  for (const late of lateReceipts) {
+    await deleteReceiptBlobQuietly(late.groupId, late.key);
+  }
 
   // The last message this address will ever get from us.
   let notified = false;

@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { CAMP_DESCRIPTION_WORD_LIMIT, isWithinWordLimit } from "@quagga/core";
+import {
+  CAMP_DESCRIPTION_WORD_LIMIT,
+  SafetyDocumentList,
+  isWithinWordLimit,
+  type SafetyDocumentInput,
+} from "@quagga/core";
 import { MAX_LAYOUT_UPLOADS, type QuestionnaireResponses } from "@quagga/types";
 import { ARTWORK_POWER_KEYS } from "./copy";
 
@@ -41,6 +46,8 @@ export const ArtworkRegistrationInput = z.object({
   buildPlan: wordLimited("The build plan"),
   strikePlan: wordLimited("The strike & Leave No Trace plan"),
   grantInterest: z.boolean().default(false),
+  /** Safety documents with expiry (CREATIVE-017). Private; see @quagga/core. */
+  safetyDocuments: SafetyDocumentList,
   submit: z.boolean().default(false),
   confirmWarnings: z.boolean().default(false),
 });
@@ -102,6 +109,7 @@ export function buildArtworkPayload(input: ArtworkRegistrationValues): {
     grantsInterest: boolean;
   };
   answers: QuestionnaireResponses;
+  safetyDocuments: SafetyDocumentInput[];
 } {
   return {
     description: input.description ?? null,
@@ -130,5 +138,6 @@ export function buildArtworkPayload(input: ArtworkRegistrationValues): {
       strike_plan: input.strikePlan ?? "",
       grant_interest: input.grantInterest,
     },
+    safetyDocuments: input.safetyDocuments,
   };
 }

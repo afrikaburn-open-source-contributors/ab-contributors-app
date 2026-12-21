@@ -22,6 +22,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { uniqueUsername } from "../../lib/identity";
 import { appAlerts } from "../../lib/dom";
+import { gotoRegistrationsQueuePage } from "../../lib/registrations-queue";
 
 // --- Camp creation (raw form, for the dedupe paths) ------------------------
 //
@@ -287,7 +288,19 @@ export async function acceptOfficerRequest(
   await expect(
     page.getByRole("heading", { name: /asked to be a camp officer/i }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /^accept$/i }).click();
+  // RETRIED UNTIL THE ANSWER LANDS, and only then returned. The camp page is
+  // server-rendered, so "Accept" is visible and clickable before React has
+  // hydrated it, and a click in that window is silently a no-op. Returning
+  // straight after the click let callers race on: the org reload then showed
+  // no accepted officer, deterministically once the camp page grew enough to
+  // hydrate later (epic #55's plans card) — same trap as passkeys.spec.ts.
+  const accepted = page.getByText(/you accepted this role/i);
+  await expect(async () => {
+    if ((await accepted.count()) === 0) {
+      await page.getByRole("button", { name: /^accept$/i }).click();
+    }
+    await expect(accepted.first()).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 // --- Org console (needs a god session — see elevateToGod / skipUnlessGod) ---
@@ -307,7 +320,8 @@ export async function openRegistrationInConsole(
   // click. The camp name is unique per worker, so page until we find it.
   const MAX_PAGES = 25;
   for (let p = 1; p <= MAX_PAGES; p++) {
-    await orgPage.goto(`/registrations?page=${p}`);
+    // Waits for the RENDERED queue, not just `load` — see the helper.
+    await gotoRegistrationsQueuePage(orgPage, p);
     const link = orgPage
       .getByRole("link", { name: campName })
       .filter({ visible: true });
@@ -327,6 +341,10 @@ export async function openRegistrationInConsole(
       // queue is a hop with nothing to gain: it depends on `updated_at`
       // ordering and pagination that the test does not care about. Specs that
       // need to come back should hold this and navigate straight there.
+      // (16 Oct 2026: "chrome over an empty body" is what the queue looks like
+      // while its loading.tsx skeleton is still up — the race that
+      // gotoRegistrationsQueuePage now waits out. Probably the same cause;
+      // not re-verified for the second-call case.)
       return orgPage.url();
     }
     // SAY WHICH FAILURE THIS IS. The console renders a full-screen gate for an

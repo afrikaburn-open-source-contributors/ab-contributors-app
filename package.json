@@ -4,11 +4,11 @@
   "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/afrikaburn-theme-camp-app/ab-tc-app.git"
+    "url": "git+https://github.com/afrikaburn-open-source-contributors/ab-contributors-app.git"
   },
-  "homepage": "https://github.com/afrikaburn-theme-camp-app/ab-tc-app#readme",
+  "homepage": "https://github.com/afrikaburn-open-source-contributors/ab-contributors-app#readme",
   "bugs": {
-    "url": "https://github.com/afrikaburn-theme-camp-app/ab-tc-app/issues"
+    "url": "https://github.com/afrikaburn-open-source-contributors/ab-contributors-app/issues"
   },
   "version": "0.0.0",
   "description": "AfrikaBurn Theme Camp App (Quagga Portal) \u2014 participant + org apps for theme-camp registration and entitlements",
@@ -29,19 +29,21 @@
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
-    "@types/node": "^25.9.1",
+    "@types/node": "^24.19.4",
     "husky": "^9.1.7",
-    "prettier": "^3.9.8",
+    "prettier": "^3.10.1",
     "tsx": "^4.23.15",
-    "turbo": "^2.11.2",
-    "typescript": "^6.0.3"
+    "turbo": "^2.11.13",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2"
   },
   "packageManager": "pnpm@10.30.0",
   "engines": {
-    "node": ">=22"
+    "node": "24.x"
   },
   "pnpm": {
     "overrides": {
+      "@types/node": "^24.19.4",
       "esbuild": ">=0.28.1"
     }
   }

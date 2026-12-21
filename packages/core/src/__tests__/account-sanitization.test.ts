@@ -136,10 +136,15 @@ describe("buildUserSanitizationPatch", () => {
     // NOT carry an authUserId key at all — the column is deliberately preserved.
     expect(Object.keys(patch)).not.toContain("authUserId");
     expect(Object.keys(patch).sort()).toEqual([
+      "avatarKey",
       "email",
       "sanitizedAt",
       "username",
     ]);
+  });
+
+  it("erases the profile photo key (epic #68 — a face is personal data)", () => {
+    expect(patch.avatarKey).toBeNull();
   });
 });
 
@@ -167,11 +172,14 @@ describe("buildSanitizationPlan — referential integrity", () => {
     }
   });
 
-  it("purges only the secrets-and-tokens tables", () => {
+  it("purges only the secrets-and-tokens tables, plus the account's own messages, blocks and camp logistics", () => {
     expect([...plan.purgedTables].sort()).toEqual([
       "email_change_requests",
+      "membership_logistics",
+      "messages",
       "profile_keys",
       "security_events",
+      "user_blocks",
     ]);
   });
 

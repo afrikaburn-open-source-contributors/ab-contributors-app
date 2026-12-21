@@ -20,6 +20,11 @@ const ALL_KINDS: NotificationKind[] = [
   "supplier",
   "security",
   "bulletin",
+  "shift",
+  "wap",
+  "money",
+  "meeting",
+  "team",
 ];
 
 describe("NotificationItem kind → icon map", () => {
@@ -84,6 +89,15 @@ describe("readRate maths", () => {
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "40",
     );
+  });
+
+  it("BulletinCard kicker defaults to Bulletin and takes a camp label", () => {
+    const { unmount } = render(<BulletinCard title="Gate hours" />);
+    expect(screen.getByText("Bulletin")).toBeDefined();
+    unmount();
+    render(<BulletinCard kicker="Announcement" title="Build week" />);
+    expect(screen.getByText("Announcement")).toBeDefined();
+    expect(screen.queryByText("Bulletin")).toBeNull();
   });
 });
 

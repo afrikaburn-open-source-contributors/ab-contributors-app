@@ -16,10 +16,10 @@
   },
   "devDependencies": {
     "@better-auth/utils": "^0.5.0",
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.65.2",
     "@quagga/eslint-config": "workspace:*",
     "@quagga/typescript-config": "workspace:*",
-    "@types/node": "^25.9.1",
+    "@types/node": "^24.19.4",
     "eslint": "^10.11.0",
     "typescript": "^6.0.3"
   }

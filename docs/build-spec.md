@@ -35,7 +35,7 @@ belong to one feature.
    usable; it is a bootstrap, not a sync, and never re-asserts rows over an organiser's
    edits. A migration MUST NOT be hand-edited, regenerated, or applied by a
    person against production.
-2. Package namespace **`@quagga/`**. Node ≥ 22, pnpm 10, Turborepo.
+2. Package namespace **`@quagga/`**. Node 24, pnpm 10, Turborepo.
 3. Stack: Next.js 16 App Router, React 19, Tailwind v4, shadcn/ui, Drizzle + Neon (HTTP driver in handlers, pooled for scripts), **self-hosted Better Auth 1.6.25** mounted per app from `@quagga/auth` at `/api/auth/[...all]` (managed Neon Auth was removed — migration 0013), Resend for email, Vercel Blob for uploads.
 4. Apps MUST boot without env/DB to a landing page (graceful "not configured" state); DB-backed routes MAY error clearly but MUST NOT crash the build.
 5. Schema below is **frozen** — feature agents MUST NOT add/alter tables. `packages/db/src/schema.ts` is the single source of truth; migrations are generated, append-only, never hand-edited.
@@ -115,7 +115,9 @@ without ever printing a value.
 - `memberships` — user × group, role enum (`god|org_staff|lead|admin|member|engineer`), unique(user, group). The three ORG ranks (`god|org_staff|engineer`) are only valid on the org group, and on it the enum is **the console DOOR, not the rights** (see `docs/technical-spec/16-org-permissions-and-system-panel.md`). **`god` is presented throughout the UI as "System manager"** — the stored value stays `god` deliberately (renaming it would migrate live rows and re-cut the GOD_EMAILS bootstrap for a label) — and is the anti-lockout ANCHOR. _(Migration 0017's free-text `department` label + `department_lead` flag were DROPPED by 0018: departments are rows now, and two department vocabularies would be the parallel source of truth org roles v1 exists to remove.)_
 - `org_departments` — org departments as DATA (0018): `key` (stable slug), name, normalized name, description, sort. Created by a System manager; creating one seeds its permanent LEAD + MEMBER roles, deleting one cascades them away.
 - `org_roles` — the org mirror of `project_roles` (0018): `key`, nullable `department_id` (cascade), name + normalized name, `kind` (`system` = seeded/undeletable/rights-editable, `custom` = fully the System manager's), curated `color`, `permissions` jsonb over the org capability vocabulary, sort. Unique on `key` and on normalized name.
-- `org_role_assignments` — membership × role, composite PK (0018), mirroring `member_role_assignments`. Cascades off the membership, so removing console access releases every role with it.
+- `org_role_assignments` — membership × role, composite PK (0018), mirroring `member_role_assignments`. Cascades off the membership, so removing console access releases every role with it. Optional `expires_at` (0030): inclusive last day of access (SAST); expired rows grant nothing.
+- `registration_safety_documents` — project/camp safety uploads with `expires_on` (0030).
+- `users.avatar_key`, `burner_bios.contactable` (`nobody|camp_mates|anyone`), `burner_bios.listed_in_camp_people` (0030).
 - `invites` — group_id, token, kind (`member|lead_transfer`), created_by, expires_at, used_by, used_at. One-time.
 - `editions` — name, year, start_date, end_date, is_active. Seed: **AfrikaBurn 2027, 2027-04-26 → 2027-05-02, active**.
 - `registrations` — group × edition, status enum (`draft|submitted|under_review|changes_requested|approved|rejected|withdrawn`), plus typed columns for the six sections per Finlay's field list in `docs/sources/scope-theme-camp-registration.txt` (identity/contact, LNT incl. lead contact, participation & gifting, size & logistics incl. layout upload URLs (max 4), sound & placement prefs, suppliers & commerce), `submitted_at`, `decided_at`. **A camp is "registered" for an edition iff an approved registration row exists** — that predicate lives in `@quagga/core` (`isRegistered`), and entitlements derive from it.

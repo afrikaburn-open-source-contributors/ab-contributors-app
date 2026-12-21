@@ -12,6 +12,7 @@ import {
   primaryKey,
   index,
   uniqueIndex,
+  check,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -23,6 +24,10 @@ import type {
   ProjectPermissions,
   CampHistoryEntry,
   SupplierOnboardingSteps,
+  WapApprovedPass,
+  LayoutDocument,
+  MeetingAudience,
+  GasFuelRecord,
 } from "@quagga/types";
 
 // Quagga Portal schema (AfrikaBurn Contributors App). The R0 core (migrations
@@ -61,6 +66,35 @@ export const groupKindEnum = pgEnum("group_kind", [
 ]);
 
 export const joinabilityEnum = pgEnum("joinability", ["open", "invite_only"]);
+
+// Epic #68 — who may start contact with a burner. Mirrors @quagga/core
+// `CONTACTABILITY_LEVELS`; default `nobody` (being reachable is opt-in).
+export const contactabilityEnum = pgEnum("contactability", [
+  "nobody",
+  "camp_mates",
+  "anyone",
+]);
+
+// Epic #69 — a direct conversation's disappearing-messages timer. Mirrors
+// @quagga/core `MESSAGE_TIMERS`; default `off` (no platform retention period —
+// how long messages live is the participants' choice).
+export const messageTimerEnum = pgEnum("message_timer", [
+  "off",
+  "24h",
+  "7d",
+  "90d",
+]);
+
+// Epic #69 — `text` is what a participant wrote; `system` is a line the app
+// posts into the chat (today only "X set disappearing messages to …").
+export const messageKindEnum = pgEnum("message_kind", ["text", "system"]);
+
+// Epic #69 — a message report's state in the org safety queue. Mirrors
+// @quagga/core `MESSAGE_REPORT_STATUSES`.
+export const messageReportStatusEnum = pgEnum("message_report_status", [
+  "open",
+  "resolved",
+]);
 
 // Reserved: visibility is currently DERIVED (registered ⇒ public). This column
 // exists so explicit privacy settings can land later without a migration.
@@ -179,7 +213,7 @@ export const supplierNoteKindEnum = pgEnum("supplier_note_kind", [
   "note",
 ]);
 
-// Org-controlled supplier documents (docs/technical-spec/12-suppliers.md §"Supplier
+// Org-controlled supplier documents (docs/technical-spec/02-accounts-and-account-security.md §"Supplier
 // documents"). `link` = external URL, `file` = uploaded asset; `url` carries
 // both, so the distinction is purely how the portal labels the action and who
 // owns the artifact's lifetime.
@@ -210,7 +244,7 @@ export const paymentStatusEnum = pgEnum("payment_status", [
   "waived",
 ]);
 
-// Security events (docs/technical-spec/02-accounts-and-account-security.md §"Security events log").
+// Security events (docs/technical-spec/02-accounts-and-account-security.md §"recent security events").
 // The account security page's feed reads a real append-only log of what happened
 // to the account, rather than deriving it from `notifications`. Kinds mirror the
 // SecurityEventLogKind Zod enum in @quagga/types accounts.ts and the label map in
@@ -241,6 +275,113 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "supplier",
   "security",
   "bulletin",
+  // Camp shifts (epic #57, migration 0034).
+  "shift",
+  // Work Access Passes (feature-source epic #53, migration 0036): requests opened, a request
+  // granted or declined, a pass list approved or returned. In-app only.
+  "wap",
+  // Camp money (docs/specifications/11-camp-budget-dues-and-claims.md, migration 0037): dues set, money
+  // recorded as received, a claim submitted or decided. In-app only.
+  "money",
+  // Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md, migration 0039): a meeting
+  // scheduled, moved or cancelled. In-app only.
+  "meeting",
+  // Camp teams (docs/specifications/14-camp-teams-and-team-chat.md, migration 0040): "You were added to
+  // {team}" when a lead adds you. In-app only.
+  "team",
+]);
+
+// How a camp shift is FIRST FILLED (epic #57). `open` = members sign
+// themselves up (a lead can still assign); `assign` = only a lead puts people
+// on it, and its empty spots never show in a member's Open shifts.
+// It governs that first fill and nothing after: once someone holds a spot on
+// either kind, they may hand it to a campmate or offer it up, and an offered
+// spot shows in Open shifts for any eligible member to take — swaps need no
+// lead approval (Ryan, #57). The required camp role and the clash rule still
+// apply to whoever takes it. Mirrors `ShiftSignupMode` in @quagga/core.
+export const shiftSignupModeEnum = pgEnum("shift_signup_mode", [
+  "open",
+  "assign",
+]);
+
+// Camp teams (docs/specifications/14-camp-teams-and-team-chat.md). Who may put someone on a team:
+// `open` = any current camp member joins with one tap; `leads_add` = only the
+// team's leads and the camp's leads add people. Mirrors @quagga/types
+// `TEAM_JOIN_MODES`.
+export const teamJoinModeEnum = pgEnum("team_join_mode", ["open", "leads_add"]);
+
+// Camp teams (docs/specifications/14-camp-teams-and-team-chat.md). A conversation is a 1:1 `direct`
+// chat (feature-source epic #69) or one camp team's `team` chat. The same privacy law holds
+// for both: only its current participants read it.
+export const conversationKindEnum = pgEnum("conversation_kind", [
+  "direct",
+  "team",
+]);
+
+// Work Access Passes (feature-source epic #53, docs/specifications/09-work-access-pass-requests.md). One row in `wap_requests`
+// per ask — the first and every "ask for more". `pending` until the org acts;
+// a `granted` row is never edited (grants only go up). Mirrors
+// `WapRequestStatus` in @quagga/types.
+export const wapRequestStatusEnum = pgEnum("wap_request_status", [
+  "pending",
+  "granted",
+  "declined",
+]);
+
+// Where a project's pass LIST stands with the org (feature-source epic #53). The org approves
+// the whole list at once. `draft` and `returned` are editable; `submitted` is
+// locked until the org acts; editing an `approved` list moves it back to
+// `draft` (@quagga/core `wapListStatusAfterEdit`). Mirrors `WapListStatus` in
+// @quagga/types.
+export const wapListStatusEnum = pgEnum("wap_list_status", [
+  "draft",
+  "submitted",
+  "approved",
+  "returned",
+]);
+
+// --- Camp money (docs/specifications/11-camp-budget-dues-and-claims.md, migration 0037) ---------------
+// Each mirrors a Zod enum in @quagga/types camp-money.ts. The platform records
+// money; it does not move it (current stance pending Decision 009, proposed;
+// @quagga/core payment-tracking.ts).
+
+// A camp's budget for one edition. `approved` records who signed the plan
+// off and when; the plan can still change afterwards, every change audited.
+export const campBudgetStatusEnum = pgEnum("camp_budget_status", [
+  "draft",
+  "approved",
+]);
+
+// Which side of the books a budget category sits on.
+export const budgetCategoryKindEnum = pgEnum("budget_category_kind", [
+  "expense",
+  "income",
+]);
+
+// An entry is money already spent or received (`paid`), or spending the camp
+// has agreed to but not yet paid (`committed`).
+export const budgetEntryStatusEnum = pgEnum("budget_entry_status", [
+  "committed",
+  "paid",
+]);
+
+// A member's claim for money they spent for the camp. `submitted` → a money
+// person approves or rejects it; `approved` → marked `repaid` once the camp
+// has paid them back by EFT. A withdrawn claim is deleted (audited).
+export const campClaimStatusEnum = pgEnum("camp_claim_status", [
+  "submitted",
+  "approved",
+  "rejected",
+  "repaid",
+]);
+
+// How a bulletin/announcement LANDS (epic #56). `feed` = an ordinary inbox
+// item; `acknowledge` = a full-screen must-acknowledge gate that stamps
+// `notifications.acknowledged_at` on the recipient's own delivery. Mirrors
+// `AnnouncementPresentation` in @quagga/types. Org bulletins are all `feed`.
+export const bulletinPresentationEnum = pgEnum("bulletin_presentation", [
+  "feed",
+  "acknowledge",
 ]);
 
 // Questionnaire spine (ported 1:1 from Camp 404's pattern).
@@ -311,6 +452,22 @@ export const users = pgTable(
     // that stops a sanitized account being silently re-animated by a later sign-in
     // (@quagga/core `isSanitized` / `assertNotSanitized`).
     sanitizedAt: timestamp("sanitized_at", { mode: "date" }),
+    // Profile photo (epic #68): the PATHNAME of a PRIVATE Vercel Blob under
+    // `avatars/<users.id>/`. Never a public URL — the photo is served only
+    // through the authorised proxy (`/api/avatar/[userId]`), which checks the
+    // photo's own visibility level (`burner_bios.privacy_flags.avatar`, default
+    // private) against the viewer on every request. Account-level, like the
+    // username: it is the same face every edition; WHO may see it is the
+    // per-edition part. Nulled (and the blob deleted) on removal and on
+    // account sanitization.
+    avatarKey: text("avatar_key"),
+    // Epic #69 — the member's personal default disappearing-messages timer,
+    // applied to new conversations THEY start. Account-level (like the
+    // username): a preference about how they talk, not a per-edition privacy
+    // choice. Default `off`.
+    defaultMessageTimer: messageTimerEnum("default_message_timer")
+      .notNull()
+      .default("off"),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
   },
   (u) => ({
@@ -335,7 +492,7 @@ export const users = pgTable(
 // capability matrix (@quagga/core auth-capabilities) tracks which are live.
 //
 // WHY THESE SIT BESIDE `users` RATHER THAN BECOMING IT (the near-irreversible call,
-// docs/technical-spec/01-auth-and-identity.md §2.3 / decision 2). We deliberately keep TWO tables:
+// auth-platform-spec §2.3 / decision 2). We deliberately keep TWO tables:
 //   - `user`  — the lean auth identity Better Auth owns (credentials, email,
 //               verification, OAuth links via `account`, sessions via `session`).
 //   - `users` — our app/profile identity, with `sanitized_at` (migration 0011),
@@ -451,7 +608,7 @@ export const verification = pgTable(
   }),
 );
 
-// DB-backed rate-limit store (docs/technical-spec/01-auth-and-identity.md §6 — the single most dangerous
+// DB-backed rate-limit store (auth-platform-spec §6 — the single most dangerous
 // silent regression to get wrong). @quagga/auth sets `rateLimit.storage:'database'`
 // so limiter counters are SHARED across serverless lambdas; that requires this
 // table to exist. Model name `rateLimit` (adapter key), physical table `rate_limit`.
@@ -613,6 +770,23 @@ export const editions = pgTable("editions", {
     withTimezone: true,
   }),
 
+  // --- Work Access Pass request window (feature-source epic #53, migration 0036) ---------
+  // The org OPENS WAP requests for an edition; until then no project can ask
+  // for passes. Open = opened and not closed (@quagga/core
+  // `wapRequestWindowState`). Both nullable — null open means "not opened
+  // yet", the honest first state. The org can close and reopen: reopening
+  // stamps a new open time later than the last close, so an old close never
+  // shuts a newer opening. Zoned for the same reason as the registration
+  // window above: these are promises compared against `now`.
+  wapRequestsOpenAt: timestamp("wap_requests_open_at", {
+    mode: "date",
+    withTimezone: true,
+  }),
+  wapRequestsCloseAt: timestamp("wap_requests_close_at", {
+    mode: "date",
+    withTimezone: true,
+  }),
+
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 
@@ -707,12 +881,26 @@ export const burnerBios = pgTable(
     rangerCurious: boolean("ranger_curious"),
     greenDotTraining: boolean("green_dot_training"),
 
-    // Per-field public/private map, e.g. { "displayName": true, "bio": true }.
-    // Hard-locked fields are force-private regardless of what's stored here.
+    // Per-field visibility map, e.g. { "homeCity": true, "bio": "camp_mates" }.
+    // THREE levels since epic #68, stored backward-compatibly: `true` = public
+    // and `false` = private exactly as before, and the one new value
+    // `"camp_mates"` = visible to people who share a theme camp. A reader that
+    // only knows `=== true` therefore reads a camp-mates field as private (fails
+    // closed). Decoding/encoding lives in @quagga/core `privacy.ts`
+    // (`readFieldVisibility` / `enforcePrivacyFlags`). Always-private fields are
+    // forced private regardless of what's stored here.
     privacyFlags: jsonb("privacy_flags")
-      .$type<Record<string, boolean>>()
+      .$type<Record<string, boolean | "private" | "camp_mates" | "public">>()
       .notNull()
       .default({}),
+
+    // Epic #68 camp-mate settings — per edition, carried forward as pre-fill
+    // the member confirms (@quagga/core bio-carry-forward). Both default to the
+    // private choice: reachable by nobody, not listed in the camp people view.
+    contactable: contactabilityEnum("contactable").notNull().default("nobody"),
+    listedInCampPeople: boolean("listed_in_camp_people")
+      .notNull()
+      .default(false),
 
     // Questionnaire-engine bookkeeping (this is a "code questionnaire").
     version: text("version").notNull(),
@@ -764,6 +952,11 @@ export const groups = pgTable(
       .default("invite_only"),
     // Reserved column — see groupVisibilityEnum.
     visibility: groupVisibilityEnum("visibility").notNull().default("default"),
+    // CAMP SHIFTS (epic #57, migration 0034): when this camp's starter list of
+    // shift teams was written. Null = never. The list is written ONCE — the
+    // first time a lead opens Shifts — by a compare-and-set on this column, so
+    // a lead who later removes every team is not handed the starter list again.
+    shiftTeamsSeededAt: timestamp("shift_teams_seeded_at", { mode: "date" }),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -807,6 +1000,24 @@ export const memberships = pgTable(
     // bank account). NOT an AfrikaBurn payment; the platform never moves money.
     // Nullable: org/god memberships carry none. Unique per group.
     refCode: text("ref_code"),
+    // --- Former members (App Spec CDB-036, epic #55) ----------------------
+    // Set when a camp archives this person. Decided 2026-09-27 (#55):
+    // ARCHIVING REVOKES CAMP ACCESS — an archived membership is NO membership
+    // to every access path (the `activeMembership()` predicate,
+    // src/membership-archive.ts), while the row itself, and everything hung off
+    // it (project-role assignments, per-edition logistics, questionnaire
+    // responses, audit), stays as the camp's history. Deleting the row is what
+    // `leaveCamp` does and what this deliberately is not.
+    //
+    // The row is kept rather than moved so the (user, group) unique index still
+    // holds: re-inviting a former member RESTORES this row (same ref code, same
+    // history) instead of creating a second one. Never set on an org-group row.
+    archivedAt: timestamp("archived_at", { mode: "date" }),
+    // Who archived them. SET NULL: the archiver deleting their account must not
+    // take the former member's history with it (the audit row keeps the actor).
+    archivedByUserId: uuid("archived_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
   },
   (m) => ({
@@ -818,6 +1029,56 @@ export const memberships = pgTable(
     groupRefCodeUniq: uniqueIndex("memberships_group_ref_code_idx").on(
       m.groupId,
       m.refCode,
+    ),
+  }),
+);
+
+// --- Membership logistics (epic #55) --------------------------------------
+// A member's own plans for one edition with one project: joining build,
+// joining strike, arrival and departure (App Spec CDB-011..014).
+//
+// SELF-OWNED. Only the member writes their row (Decision 008 keeps records
+// self-owned; @quagga/core `canEditOwnLogistics`). Their project's roster
+// viewers — holders of `view_member_details` — read it; nobody else does, and
+// it is never public.
+//
+// PER EDITION, keyed by membership. `memberships` is not edition-scoped (it is
+// the current state of a person's camp), so a returning member's 2027 plans
+// never overwrite their 2026 ones. `cascade` on the membership: leaving a camp
+// takes your plans with it — a lead has no use for a departed member's dates.
+// Account sanitisation keeps memberships on purpose, so it deletes these rows
+// itself (lib/account-sanitize.ts).
+//
+// Dates are calendar dates (`mode: "string"`, `YYYY-MM-DD`) — "arriving on the
+// 20th" has no time and no zone. Both nullable: "not sure yet" is an honest
+// answer, and a guessed date on a lead's spreadsheet is worse than a blank.
+// The window check (30 days before the edition to 14 after) is enforced in
+// @quagga/core `validateMemberLogistics`; the CHECK below is the one rule that
+// can never depend on which edition it is.
+export const membershipLogistics = pgTable(
+  "membership_logistics",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    joiningBuild: boolean("joining_build").notNull().default(false),
+    joiningStrike: boolean("joining_strike").notNull().default(false),
+    arrivalDate: date("arrival_date", { mode: "string" }),
+    departureDate: date("departure_date", { mode: "string" }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (l) => ({
+    membershipEditionUniq: uniqueIndex(
+      "membership_logistics_membership_edition_idx",
+    ).on(l.membershipId, l.editionId),
+    arrivalNotAfterDeparture: check(
+      "membership_logistics_arrival_before_departure",
+      sql`${l.arrivalDate} is null or ${l.departureDate} is null or ${l.arrivalDate} <= ${l.departureDate}`,
     ),
   }),
 );
@@ -966,6 +1227,13 @@ export const orgRoleAssignments = pgTable(
       .notNull()
       .references(() => orgRoles.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    // ACCESS EXPIRY (App Spec SEC-019). Null = no expiry. From this instant the
+    // assignment grants nothing: every loader that resolves capabilities filters
+    // `expires_at > $now` (`liveOrgRoleAssignment`), and `@quagga/core` ignores it again on top. The row
+    // is KEPT rather than deleted, so the accounts screen can show it as expired
+    // and a System manager can renew it. `god` holds no assignments and is
+    // untouched — the no-lockout anchor cannot expire.
+    expiresAt: timestamp("expires_at", { mode: "date" }),
   },
   (a) => ({
     pk: primaryKey({ columns: [a.membershipId, a.orgRoleId] }),
@@ -1148,6 +1416,15 @@ export const registrations = pgTable(
       .$type<string[]>()
       .notNull()
       .default([]),
+    // The safety gates (docs/specifications/17-registration-power-fire-gas-water.md): G1 a
+    // generator, G2 any fire, G2a which kinds (stable keys, `FireKind` in
+    // @quagga/types), G3 LPG gas or liquid fuel. Nullable, no default: null =
+    // not answered. Officer status reads the three flags; the org review reads
+    // all four. Form 2 — never carried forward.
+    s4HasGenerator: boolean("s4_has_generator"),
+    s4HasFire: boolean("s4_has_fire"),
+    s4FireKinds: jsonb("s4_fire_kinds").$type<string[]>(),
+    s4HasGasOrFuel: boolean("s4_has_gas_or_fuel"),
 
     // Section 5 — Sound & placement preferences.
     s5AmplifiedMusic: text("s5_amplified_music"),
@@ -1219,6 +1496,42 @@ export const registrations = pgTable(
     ),
     carriedForwardAt: timestamp("carried_forward_at", { mode: "date" }),
 
+    // --- Work Access Pass list (feature-source epic #53, migration 0036) -----------------
+    // The NAMES live in `wap_allocations`; the number granted is the sum of
+    // `wap_requests.granted` (derived, never stored). What lives here is the
+    // list's standing with the org, because the org approves or returns the
+    // WHOLE list, not each name. `s4_work_access_passes` above stays (append-
+    // only) and is shown to the org as "Asked at registration: N".
+    wapListStatus: wapListStatusEnum("wap_list_status")
+      .notNull()
+      .default("draft"),
+    wapListSubmittedAt: timestamp("wap_list_submitted_at", { mode: "date" }),
+    // SET NULL: a lead deleting their account must not unsubmit the list.
+    wapListSubmittedByUserId: uuid("wap_list_submitted_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    // The org's last decision on the list (approve or return).
+    wapListReviewedAt: timestamp("wap_list_reviewed_at", { mode: "date" }),
+    wapListReviewedByUserId: uuid("wap_list_reviewed_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    // Required to return a list; the project's leads see it. Cleared on the
+    // next submit so a stale note never sits next to a fresh list.
+    wapListReturnNote: text("wap_list_return_note"),
+    // The list AS APPROVED: one entry per pass with the values the org saw
+    // (membership, user, effective dates, build, strike). Replaced on every
+    // approval and kept through edits, returns and resubmits — it is what
+    // "Changed since approval" and "1 removed since approval" are computed
+    // against (@quagga/core `wapChangesSinceApproval`). Ids and dates only:
+    // no name is copied here, so renaming or sanitising an account never
+    // leaves a stale copy behind. Null = never approved.
+    wapListApprovedAt: timestamp("wap_list_approved_at", { mode: "date" }),
+    wapListApprovedSnapshot: jsonb("wap_list_approved_snapshot").$type<
+      WapApprovedPass[]
+    >(),
+
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
   },
@@ -1243,6 +1556,50 @@ export const registrations = pgTable(
     editionCampCodeUniq: uniqueIndex("registrations_edition_camp_code_idx")
       .on(r.editionId, r.campCode)
       .where(sql`${r.campCode} IS NOT NULL`),
+  }),
+);
+
+// --- Registration safety documents (epic #52, App Spec CREATIVE-017) -----
+// Safety evidence attached to ONE registration (group × edition): a structural
+// engineer's sign-off, a fire-safety certificate, a vehicle's roadworthy. Built
+// for artwork + mutant-vehicle registrations first; keyed to `registrations`
+// rather than to a project so a theme camp can use the same table later
+// without a second one.
+//
+// PER REGISTRATION, NOT PER GROUP. A certificate is evidence for a specific
+// burn. Rolling a project into a new edition copies only the documents that
+// are still valid through that edition's END (@quagga/core
+// `carriedSafetyDocuments`) as NEW rows, so deleting next year's copy never
+// removes last year's evidence.
+//
+// `expires_on` is a DATE and is REQUIRED: a safety document without an expiry
+// is one nobody can tell is stale, and "valid through the event" is the only
+// question a reviewer asks of it.
+//
+// PRIVATE. Readable by the project's structural lead/admin and by org staff
+// who read personal information in the registrations domain — never on a
+// public page, directory card, roster or export.
+export const registrationSafetyDocuments = pgTable(
+  "registration_safety_documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    // The uploaded blob URL (registration upload route) or a pasted https link.
+    url: text("url").notNull(),
+    expiresOn: date("expires_on", { mode: "string" }).notNull(),
+    // `set null`: a departed uploader must not delete the evidence.
+    uploadedByUserId: uuid("uploaded_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (d) => ({
+    registrationIdx: index("registration_safety_documents_registration_idx").on(
+      d.registrationId,
+    ),
   }),
 );
 
@@ -1557,6 +1914,41 @@ export const requiredActions = pgTable(
   }),
 );
 
+// Camp onboarding PROGRESS (epic #54, Ryan 1 Oct 2026: leads see partial
+// progress). One row per (onboarding send, person): when they first opened
+// it and the acknowledgements they have ticked so far. It exists so a lead's
+// completion view can say "Opened 6 Apr · 1 of 3 ticked" (canvas A3 `oBuPo`)
+// instead of only Complete / Not complete, and so a member's ticks follow
+// them to another device.
+//
+// Deliberately NOT a half-written `questionnaire_responses` row: every reader
+// of that table (results, exports, carry-forward, the Form 2 mirror) treats a
+// row as an answer. Progress is not an answer, so it lives apart and nothing
+// that reads answers can see it. It holds no personal data beyond "ticked
+// box X", and it goes when the activation or the account goes.
+export const onboardingProgress = pgTable(
+  "onboarding_progress",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    activationId: uuid("activation_id")
+      .notNull()
+      .references(() => questionnaireActivations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** When the member first opened it. Never moved by a later report. */
+    openedAt: timestamp("opened_at", { mode: "date" }).notNull().defaultNow(),
+    /** Acknowledgement question ids ticked so far (never `false`s). */
+    acknowledged: jsonb("acknowledged").$type<string[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (p) => ({
+    activationUserIdx: uniqueIndex(
+      "onboarding_progress_activation_user_idx",
+    ).on(p.activationId, p.userId),
+  }),
+);
+
 // --- Suppliers -----------------------------------------------------------
 // Supplier model v2 (docs/technical-spec/12-suppliers.md). `source`/`vetting_status` are
 // gone; the org sees three things only — did they onboard (derived from
@@ -1664,7 +2056,7 @@ export const supplierNotes = pgTable(
 
 // --- Supplier documents --------------------------------------------------
 // Org-controlled, per-edition list of documents/links suppliers must read
-// (docs/technical-spec/12-suppliers.md §"Supplier documents — org-controlled"). The
+// (docs/technical-spec/02-accounts-and-account-security.md §"Supplier documents — org-controlled"). The
 // org console CRUDs these; the supplier portal renders them as the Documents
 // panel on the onboarding page. `required_ack` rows carry an acknowledgement
 // checkbox; `step_key` optionally BINDS the document to an onboarding step, so
@@ -1863,10 +2255,60 @@ export const bulletins = pgTable(
     pinned: boolean("pinned").notNull().default(false),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+
+    // --- Camp announcements (epic #56) ------------------------------------
+    // Generalised, NOT a new table: a camp announcement is a bulletin with
+    // `group_id` set. NULL = an org bulletin (every row that existed before
+    // this change). The CHECK below makes "a camp audience only ever targets
+    // that same camp" structural: an org row may not carry a project audience,
+    // and a camp row's audience must be a project audience for its own group.
+    groupId: uuid("group_id").references(() => groups.id, {
+      onDelete: "cascade",
+    }),
+    presentation: bulletinPresentationEnum("presentation")
+      .notNull()
+      .default("feed"),
+    // Optional meeting link — just an https URL (validated by `MeetingUrl` in
+    // @quagga/types at the action boundary).
+    meetingUrl: text("meeting_url"),
+    // The composer's "keep it at the top", recorded on a DRAFT as intent only.
+    // Spent into a real pin (pinned_at/pinned_by + audit row) at fan-out, so a
+    // draft never writes a pin and re-editing never re-stamps one.
+    pinOnPublish: boolean("pin_on_publish").notNull().default(false),
+    // When and by whom it was pinned. `pinned` stays the flag every reader
+    // already checks; these carry the ORDER (`sortPinned` in @quagga/core —
+    // newest pin first) and the provenance. Kept in step by every pin writer.
+    pinnedAt: timestamp("pinned_at", { mode: "date" }),
+    pinnedByUserId: uuid("pinned_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    // Optional scheduled send. NULL = fan out at publish. A scheduled row is
+    // published (immutable) but undelivered until the dispatch job claims it
+    // by stamping `dispatched_at`.
+    sendAt: timestamp("send_at", { mode: "date" }),
+    // When the fan-out ran. The dispatch job's claim is a compare-and-set on
+    // `dispatched_at IS NULL`, so two overlapping runs cannot both deliver.
+    dispatchedAt: timestamp("dispatched_at", { mode: "date" }),
   },
   (b) => ({
     editionIdx: index("bulletins_edition_idx").on(b.editionId),
     publishedIdx: index("bulletins_published_idx").on(b.publishedAt),
+    // A camp's announcements list (group + newest first).
+    groupCreatedIdx: index("bulletins_group_created_idx").on(
+      b.groupId,
+      b.createdAt,
+    ),
+    // The dispatch job's "what is due" scan: only published, scheduled,
+    // undelivered rows — a handful at any moment.
+    dueIdx: index("bulletins_dispatch_due_idx")
+      .on(b.sendAt)
+      .where(
+        sql`${b.publishedAt} is not null and ${b.dispatchedAt} is null and ${b.sendAt} is not null`,
+      ),
+    campAudienceMatchesGroup: check(
+      "bulletins_camp_audience_matches_group",
+      sql`(${b.groupId} is null and (${b.audience}->>'kind') <> 'project') or (${b.groupId} is not null and (${b.audience}->>'kind') = 'project' and (${b.audience}->>'groupId') = ${b.groupId}::text)`,
+    ),
   }),
 );
 
@@ -1977,6 +2419,13 @@ export const notifications = pgTable(
     }),
     createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
     readAt: timestamp("read_at", { mode: "date" }),
+    /**
+     * MUST-ACKNOWLEDGE (epic #56). Set when the recipient ticks "I've read
+     * this" on a `presentation = 'acknowledge'` announcement — on their OWN row
+     * only, so one member's acknowledgement can never be recorded for another.
+     * Null on every other row.
+     */
+    acknowledgedAt: timestamp("acknowledged_at", { mode: "date" }),
   },
   (n) => ({
     // Unread count + filter: (user, read_at).
@@ -2110,7 +2559,7 @@ export const emailChangeRequests = pgTable(
 );
 
 // --- Security events ------------------------------------------------------
-// docs/technical-spec/02-accounts-and-account-security.md §"Security events log". An append-only log of
+// docs/technical-spec/02-accounts-and-account-security.md §"recent security events". An append-only log of
 // what actually happened to an account, recorded at the moment each account action
 // succeeds. This REPLACES the earlier stopgap where the security page derived its
 // feed from `notifications` (which conflated inbox messages with the event record).
@@ -2138,6 +2587,1164 @@ export const securityEvents = pgTable(
     userCreatedIdx: index("security_events_user_created_idx").on(
       e.userId,
       e.createdAt.desc(),
+    ),
+  }),
+);
+
+// --- Direct messaging (epic #69) -----------------------------------------
+// Private 1:1 conversations between burners. The laws, enforced in
+// @quagga/core `messaging.ts` and the store that applies it:
+//
+//   · ONLY PARTICIPANTS READ A CONVERSATION. There is no org, god or camp-lead
+//     path to `messages` — not a query, not a join, not a capability. The org
+//     sees `message_report_items`: copies of the specific messages a
+//     participant chose to report, and nothing else.
+//   · NO PHONE NUMBERS. People are addressed by `users.id`; nothing here stores
+//     or joins a phone.
+//   · RETENTION IS THE USER'S CHOICE. `conversations.timer` is set by any
+//     participant; each message stores its own `expires_at`, fixed at send
+//     time. A scheduled sweep HARD-deletes expired rows and every read filters
+//     `expires_at > now()` so nothing shows between sweeps.
+//   · ACCOUNT DELETION deletes the account's own `messages` and `user_blocks`
+//     whatever the timer says (apps/web `account-sanitize.ts`).
+
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    // `direct` (1:1, feature-source epic #69) or `team` (one camp team's chat,
+    // docs/specifications/14-camp-teams-and-team-chat.md). The CHECK below ties each kind to its key.
+    kind: conversationKindEnum("kind").notNull().default("direct"),
+    // The sorted pair of participant ids (@quagga/core
+    // `directConversationKey`). UNIQUE, so two concurrent "Message" clicks — from
+    // either side — converge on one conversation instead of creating two. NULL
+    // for a team chat; Postgres treats NULLs as distinct, so the plain unique
+    // constraint (and the DM path's `ON CONFLICT (pair_key)`) is unchanged.
+    pairKey: text("pair_key").unique(),
+    // The camp team whose chat this is (null for a direct chat). UNIQUE: one
+    // chat per team, so two concurrent "ensure the chat" writes converge.
+    // CASCADE: deleting a team deletes its chat (reports keep their copies).
+    teamId: uuid("team_id")
+      .unique()
+      .references(() => shiftTeams.id, { onDelete: "cascade" }),
+    // The timer applied to messages sent from now on. Changing it never rewrites
+    // an existing message's `expires_at`.
+    timer: messageTimerEnum("timer").notNull().default("off"),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    // Bumped on every send; orders the inbox without scanning `messages`.
+    lastMessageAt: timestamp("last_message_at", { mode: "date" }),
+  },
+  (c) => ({
+    // A direct chat is keyed by its pair and has no team; a team chat is
+    // keyed by its team and has no pair. Nothing else is storable.
+    kindKeys: check(
+      "conversations_kind_keys",
+      sql`(${c.kind} = 'direct' and ${c.pairKey} is not null and ${c.teamId} is null) or (${c.kind} = 'team' and ${c.teamId} is not null and ${c.pairKey} is null)`,
+    ),
+  }),
+);
+
+export const conversationParticipants = pgTable(
+  "conversation_participants",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at", { mode: "date" }).notNull().defaultNow(),
+    // Everything at or before this instant has been seen — the unread count is
+    // "live messages from others after last_read_at". No per-message state.
+    lastReadAt: timestamp("last_read_at", { mode: "date" }),
+    // Set when THIS participant blocks the other: the conversation disappears
+    // from their inbox. Cleared if they open it again from a profile.
+    hiddenAt: timestamp("hidden_at", { mode: "date" }),
+  },
+  (p) => ({
+    pk: primaryKey({ columns: [p.conversationId, p.userId] }),
+    // The inbox and the unread count: "conversations I am in".
+    userIdx: index("conversation_participants_user_idx").on(p.userId),
+  }),
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    // The sanitizer DELETES a departed account's messages rather than
+    // orphaning them, so this is never null; cascade matches that intent.
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: messageKindEnum("kind").notNull().default("text"),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    // Fixed at send time from the conversation's timer; null = never.
+    expiresAt: timestamp("expires_at", { mode: "date" }),
+  },
+  (m) => ({
+    // Reading a conversation, oldest to newest.
+    conversationCreatedIdx: index("messages_conversation_created_idx").on(
+      m.conversationId,
+      m.createdAt,
+    ),
+    // Account deletion: "every message this account sent".
+    senderIdx: index("messages_sender_idx").on(m.senderId),
+    // The expiry sweep. Partial: most chats have no timer and never need it.
+    expiresAtIdx: index("messages_expires_at_idx")
+      .on(m.expiresAt)
+      .where(sql`${m.expiresAt} IS NOT NULL`),
+  }),
+);
+
+// A block is directional in who made it and symmetric in effect: either
+// direction refuses starting a chat and sending into one (@quagga/core
+// `isBlockedEitherWay`).
+export const userBlocks = pgTable(
+  "user_blocks",
+  {
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: uuid("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (b) => ({
+    pk: primaryKey({ columns: [b.blockerId, b.blockedId] }),
+    blockedIdx: index("user_blocks_blocked_idx").on(b.blockedId),
+  }),
+);
+
+// An abuse report. Holds COPIES of only the messages the reporter selected
+// (`message_report_items`), so the safety queue can still act after the
+// originals expire on the chat's timer. Its own fixed retention:
+// `expires_at` = reported + @quagga/core `REPORT_COPY_RETENTION_DAYS` (180),
+// after which the same sweep hard-deletes the report and its copies.
+export const messageReports = pgTable(
+  "message_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    // Deliberately NOT a foreign key: the report must outlive the
+    // conversation's messages, and is never a handle to read the rest of it.
+    conversationId: uuid("conversation_id").notNull(),
+    reporterId: uuid("reporter_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reportedUserId: uuid("reported_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reason: text("reason"),
+    // Where a TEAM-CHAT report came from (docs/specifications/14-camp-teams-and-team-chat.md, migration
+    // 0041): the camp's and the team's names AS THEY WERE when it was
+    // reported — a snapshot, not a link, because the team may be renamed,
+    // archived or deleted (which cascades its chat away) and the queue must
+    // still say "{camp} · {team} team chat". Nothing else about the chat is
+    // kept. Both null for a direct-message report; never one without the other.
+    sourceCampName: text("source_camp_name"),
+    sourceTeamName: text("source_team_name"),
+    status: messageReportStatusEnum("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
+    resolvedAt: timestamp("resolved_at", { mode: "date" }),
+    resolvedBy: uuid("resolved_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (r) => ({
+    sourceBoth: check(
+      "message_reports_source_both",
+      sql`(${r.sourceCampName} is null) = (${r.sourceTeamName} is null)`,
+    ),
+    statusCreatedIdx: index("message_reports_status_created_idx").on(
+      r.status,
+      r.createdAt.desc(),
+    ),
+    expiresAtIdx: index("message_reports_expires_at_idx").on(r.expiresAt),
+  }),
+);
+
+// The snapshot of ONE reported message. A copy, not a reference: the original
+// may be deleted by its timer or its sender's account deletion, and the
+// report must still read the same.
+export const messageReportItems = pgTable(
+  "message_report_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    reportId: uuid("report_id")
+      .notNull()
+      .references(() => messageReports.id, { onDelete: "cascade" }),
+    // The original's id, for de-duplication only — no FK, it may be gone.
+    originalMessageId: uuid("original_message_id").notNull(),
+    senderId: uuid("sender_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    kind: messageKindEnum("kind").notNull(),
+    body: text("body").notNull(),
+    sentAt: timestamp("sent_at", { mode: "date" }).notNull(),
+  },
+  (i) => ({
+    reportIdx: index("message_report_items_report_idx").on(i.reportId),
+  }),
+);
+
+// --- Camp shifts (epic #57, migration 0034) ------------------------------
+// A camp's shifts and rotas for one edition: who is on the kitchen, the tea
+// bar, sound, MOOP. Decided with Ryan (27–28 Sep 2026, #57): shifts live on
+// the camp in apps/web; teams are a starter list the lead edits; a shift's
+// optional required skill is a CAMP ROLE; swapping needs no lead approval.
+// Every rule is in @quagga/core shifts.ts; the store is apps/web/lib/
+// shifts-store.ts. Attendance / no-show recording is deliberately NOT here
+// (it needs its own privacy review).
+
+// The lead-edited team list ("Kitchen", "Tea bar", …). Unique per camp,
+// case-insensitive (normalised by @quagga/core `normalizeTeamName`).
+export const shiftTeams = pgTable(
+  "shift_teams",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameNormalized: text("name_normalized").notNull(),
+    sort: integer("sort").notNull().default(0),
+    // Camp teams (docs/specifications/14-camp-teams-and-team-chat.md): what the team does (markdown,
+    // optional), who may put people on it, and when a camp lead archived it
+    // (an archived team leaves the list; its chat goes read-only).
+    description: text("description"),
+    joinMode: teamJoinModeEnum("join_mode").notNull().default("open"),
+    archivedAt: timestamp("archived_at", { mode: "date" }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => ({
+    groupNameUniq: uniqueIndex("shift_teams_group_name_idx").on(
+      t.groupId,
+      t.nameNormalized,
+    ),
+  }),
+);
+
+// Who is on a camp team (docs/specifications/14-camp-teams-and-team-chat.md). Keyed by USER, unique per
+// (team, user). Only current camp members: leaving the camp, being archived
+// from it and account erasure delete the row (apps/web/lib/camp-teams-store.ts
+// `removeFromCampTeams`, account-sanitize.ts), and every read joins the
+// person's ACTIVE membership of the team's camp regardless. The team chat's
+// `conversation_participants` rows follow these rows in the same transaction.
+// Removing someone from a team keeps their shifts (shifts are separate
+// sign-ups).
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => shiftTeams.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // A team lead edits the team page, adds and removes members and sets the
+    // team chat's timer — for this team only.
+    isLead: boolean("is_lead").notNull().default(false),
+    // Null when the member joined themselves (or the adder is gone).
+    addedByUserId: uuid("added_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (m) => ({
+    pk: primaryKey({ columns: [m.teamId, m.userId] }),
+    // "Which teams is this person on" (leave, archive, erasure).
+    userIdx: index("team_members_user_idx").on(m.userId),
+  }),
+);
+
+// One shift on one day. Time is a calendar date + minutes after midnight +
+// length — no zone (see @quagga/core shifts.ts "TIME"). A repeating shift is
+// simply several rows, one per picked day, each editable on its own.
+//
+// `team_id` SET NULL: removing a team keeps its shifts (they read "No team").
+// `required_role_id` SET NULL: deleting a camp role lifts the restriction
+// rather than deleting the shifts that needed it.
+export const shifts = pgTable(
+  "shifts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id").references(() => shiftTeams.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    shiftDate: date("shift_date", { mode: "string" }).notNull(),
+    startMinute: integer("start_minute").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    capacity: integer("capacity").notNull(),
+    requiredRoleId: uuid("required_role_id").references(() => projectRoles.id, {
+      onDelete: "set null",
+    }),
+    signupMode: shiftSignupModeEnum("signup_mode").notNull().default("open"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (s) => ({
+    groupEditionDateIdx: index("shifts_group_edition_date_idx").on(
+      s.groupId,
+      s.editionId,
+      s.shiftDate,
+    ),
+    startInDay: check(
+      "shifts_start_minute_in_day",
+      sql`${s.startMinute} >= 0 and ${s.startMinute} < 1440`,
+    ),
+    durationBounds: check(
+      "shifts_duration_bounds",
+      sql`${s.durationMinutes} >= 15 and ${s.durationMinutes} <= 1440`,
+    ),
+    capacityBounds: check(
+      "shifts_capacity_bounds",
+      sql`${s.capacity} >= 1 and ${s.capacity} <= 50`,
+    ),
+  }),
+);
+
+// Who is on a shift. Keyed by MEMBERSHIP (cascade: leaving a camp takes your
+// spots with it). Archiving a member deletes their assignments in the archive
+// transaction (a spot is a future commitment, not history), and every read
+// joins `memberships` through `activeMembership()` regardless.
+//
+// Hand-on state lives on the holder's own row — the holder stays on the shift
+// until the moment it moves:
+//   · `offered_at` — offered up as "needs a replacement"; any eligible member
+//     may take it (compare-and-set on the row, first one wins);
+//   · `handover_to_membership_id` — a pending hand-to request to one campmate,
+//     who accepts or declines. SET NULL, never cascade: the target leaving the
+//     camp must cancel the request, not delete the holder's spot.
+// At most one of the two at a time (CHECK).
+export const shiftAssignments = pgTable(
+  "shift_assignments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "cascade" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    // Null = they signed themselves up (or took it on from a campmate).
+    assignedByUserId: uuid("assigned_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    offeredAt: timestamp("offered_at", { mode: "date" }),
+    handoverToMembershipId: uuid("handover_to_membership_id").references(
+      (): AnyPgColumn => memberships.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (a) => ({
+    shiftMembershipUniq: uniqueIndex(
+      "shift_assignments_shift_membership_idx",
+    ).on(a.shiftId, a.membershipId),
+    membershipIdx: index("shift_assignments_membership_idx").on(a.membershipId),
+    handoverIdx: index("shift_assignments_handover_idx").on(
+      a.handoverToMembershipId,
+    ),
+    oneHandOnAtATime: check(
+      "shift_assignments_one_hand_on",
+      sql`${a.offeredAt} is null or ${a.handoverToMembershipId} is null`,
+    ),
+    notToSelf: check(
+      "shift_assignments_not_to_self",
+      sql`${a.handoverToMembershipId} is null or ${a.handoverToMembershipId} <> ${a.membershipId}`,
+    ),
+  }),
+);
+
+// --- Work Access Passes (feature-source epic #53, docs/specifications/09-work-access-pass-requests.md, migration 0036) -------
+// A WAP lets a person onto site before the event opens (build) or after it
+// closes (strike). The org opens requests for an edition; a project asks for a
+// number; the org grants up to that number; the project's lead names who holds
+// them; the org approves the whole list. Every rule is in @quagga/core
+// work-access-passes.ts — these tables are storage only.
+
+// One row per ASK: the first request and every "ask for more". The total a
+// project holds is the SUM of `granted` over its rows — derived, never stored,
+// and never carried forward to next year (a new edition has new rows).
+//
+// At most ONE `pending` per registration (partial unique index): a project
+// asks again once the org has answered. The org may grant fewer than asked,
+// never more (CHECK), and a granted row is never edited down — "grants only go
+// up"; if the org needs fewer passes in use it returns the list instead.
+// `granted` is set exactly when the row is `granted` (CHECK), so the sum can
+// never count a declined or pending ask.
+export const wapRequests = pgTable(
+  "wap_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+    requested: integer("requested").notNull(),
+    // The project's own words to the org ("our build crew grew"). Optional.
+    reason: text("reason"),
+    status: wapRequestStatusEnum("status").notNull().default("pending"),
+    granted: integer("granted"),
+    // SET NULL on both: an account deletion keeps the request history.
+    requestedByUserId: uuid("requested_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: timestamp("decided_at", { mode: "date" }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (r) => ({
+    registrationIdx: index("wap_requests_registration_idx").on(
+      r.registrationId,
+    ),
+    onePendingPerRegistration: uniqueIndex("wap_requests_one_pending_idx")
+      .on(r.registrationId)
+      .where(sql`${r.status} = 'pending'`),
+    requestedPositive: check(
+      "wap_requests_requested_positive",
+      sql`${r.requested} > 0`,
+    ),
+    grantedWithinAsk: check(
+      "wap_requests_granted_within_ask",
+      sql`${r.granted} is null or (${r.granted} > 0 and ${r.granted} <= ${r.requested})`,
+    ),
+    grantedIffGranted: check(
+      "wap_requests_granted_iff_status",
+      sql`(${r.status} = 'granted') = (${r.granted} is not null)`,
+    ),
+  }),
+);
+
+// Who holds one of a project's passes. One row per (registration, membership).
+// Keyed by MEMBERSHIP, cascading with it: a member who leaves takes their pass
+// with them. Archiving a member deletes their allocation in the archive
+// transaction (a pass is a future commitment, not history). An APPROVED list
+// that loses a name this way stays approved; the org sees "1 removed since
+// approval" from `registrations.wap_list_approved_snapshot`.
+//
+// Dates and build/strike come from the member's own roster plans
+// (`membership_logistics`) — no new form. The four override columns are the
+// lead's correction ON THE PASS; null = use the roster plan. Arrival falls back
+// once more, to the registration's `s4_first_arrival_date`
+// (@quagga/core `effectiveWapPass`).
+//
+// The cap (allocations <= total granted) is enforced in the store, inside a
+// transaction that locks the registration row, so two tabs cannot overshoot.
+export const wapAllocations = pgTable(
+  "wap_allocations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    // SET NULL: the lead deleting their account keeps the pass.
+    allocatedByUserId: uuid("allocated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    arrivalDate: date("arrival_date", { mode: "string" }),
+    departureDate: date("departure_date", { mode: "string" }),
+    build: boolean("build"),
+    strike: boolean("strike"),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (a) => ({
+    registrationMembershipUniq: uniqueIndex(
+      "wap_allocations_registration_membership_idx",
+    ).on(a.registrationId, a.membershipId),
+    // "Also has a pass from {project}" looks a person up across projects.
+    membershipIdx: index("wap_allocations_membership_idx").on(a.membershipId),
+    arrivalNotAfterDeparture: check(
+      "wap_allocations_arrival_before_departure",
+      sql`${a.arrivalDate} is null or ${a.departureDate} is null or ${a.arrivalDate} <= ${a.departureDate}`,
+    ),
+  }),
+);
+
+// --- Camp money: budget, dues and claims (docs/specifications/11-camp-budget-dues-and-claims.md, 0037) ---
+// RECORDS, NOT TRANSACTIONS. The platform does not hold, move, collect or
+// refund money: the current stance pending Decision 009 (proposed,
+// docs/requirements/decisions-record/decision-009-proposed-payment-direction-tracking-vs-gateway.md;
+// docs/technical-spec/20-payment-reference-tracking.md). Money moves by EFT
+// between people and the camp's own bank account; these tables record that it
+// did. Every rule is in @quagga/core camp-budget.ts; the store is
+// apps/web/lib/camp-money-store.ts. Amounts are whole cents, ZAR only.
+//
+// KEYED BY (camp, edition, USER), NOT BY MEMBERSHIP. The spec says "former
+// members keep their dues, payments and claims (the books must add up)", and
+// `leaveCamp` DELETES the membership row — a membership foreign key would
+// either cascade the camp's books away when someone leaves (cascade) or stop
+// them leaving (restrict). The user row is never deleted (account erasure
+// keeps it as a tombstone), so it is the stable key; the membership is joined
+// on read to tell a current member from a former one. `user_id` is still
+// SET NULL so that, should a user row ever go, the amounts stay and read
+// "Deleted account".
+//
+// Every actor column (`*_by_user_id`) is SET NULL: the money person deleting
+// their account keeps the record they made.
+
+// One per camp per edition: the camp fee, how to pay the camp, the
+// contingency and whether the plan has been approved.
+export const campBudgets = pgTable(
+  "camp_budgets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    // The camp fee: what each member owes unless `member_dues` says otherwise.
+    defaultDuesCents: integer("default_dues_cents").notNull().default(0),
+    // The camp's OWN bank details and how to use the ref code — free text the
+    // lead writes. Shown to members under "How to pay the camp". Instructions
+    // only: there is no payment link (current stance pending Decision 009,
+    // proposed).
+    paymentInstructions: text("payment_instructions"),
+    // Whole percent of planned spend held back as contingency.
+    contingencyPct: integer("contingency_pct").notNull().default(0),
+    status: campBudgetStatusEnum("status").notNull().default("draft"),
+    approvedAt: timestamp("approved_at", { mode: "date" }),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    // When the starter category list was written. Null = never. Written ONCE,
+    // by a compare-and-set on this column (like `groups.shift_teams_seeded_at`),
+    // so a lead who removes a starter is never handed it again.
+    categoriesSeededAt: timestamp("categories_seeded_at", { mode: "date" }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (b) => ({
+    groupEditionUniq: uniqueIndex("camp_budgets_group_edition_idx").on(
+      b.groupId,
+      b.editionId,
+    ),
+    duesNonNegative: check(
+      "camp_budgets_default_dues_non_negative",
+      sql`${b.defaultDuesCents} >= 0`,
+    ),
+    contingencyBounds: check(
+      "camp_budgets_contingency_pct_bounds",
+      sql`${b.contingencyPct} >= 0 and ${b.contingencyPct} <= 100`,
+    ),
+    approvedIffStamped: check(
+      "camp_budgets_approved_iff_stamped",
+      sql`(${b.status} = 'approved') = (${b.approvedAt} is not null)`,
+    ),
+  }),
+);
+
+// The plan, by category. A category an entry or claim uses is ARCHIVED, never
+// deleted (`archived_at`; the entry and claim foreign keys are NO ACTION as
+// the backstop — not RESTRICT, which is checked mid-statement and would stop
+// a camp's own deletion from cascading through its categories and entries). `system_key = 'dues'` marks the one income category that dues
+// received are counted into — the lead may rename it, never remove it.
+export const budgetCategories = pgTable(
+  "budget_categories",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    kind: budgetCategoryKindEnum("kind").notNull(),
+    name: text("name").notNull(),
+    nameNormalized: text("name_normalized").notNull(),
+    plannedCents: integer("planned_cents").notNull().default(0),
+    sort: integer("sort").notNull().default(0),
+    systemKey: text("system_key"),
+    archivedAt: timestamp("archived_at", { mode: "date" }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (c) => ({
+    groupEditionNameUniq: uniqueIndex(
+      "budget_categories_group_edition_name_idx",
+    ).on(c.groupId, c.editionId, c.nameNormalized),
+    systemKeyUniq: uniqueIndex("budget_categories_system_key_idx")
+      .on(c.groupId, c.editionId, c.systemKey)
+      .where(sql`${c.systemKey} is not null`),
+    plannedNonNegative: check(
+      "budget_categories_planned_non_negative",
+      sql`${c.plannedCents} >= 0`,
+    ),
+  }),
+);
+
+// Actual spending and income a money person entered. Approved claims and dues
+// received are NOT copied here — the derivation counts them in from their own
+// tables, so nothing is entered twice.
+export const budgetEntries = pgTable(
+  "budget_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => budgetCategories.id, { onDelete: "no action" }),
+    amountCents: integer("amount_cents").notNull(),
+    entryDate: date("entry_date", { mode: "string" }).notNull(),
+    description: text("description").notNull(),
+    status: budgetEntryStatusEnum("status").notNull().default("paid"),
+    // Private blob pathname under the camp's receipt prefix (@quagga/core
+    // `campReceiptPrefix`). Served only through the authorised receipt route.
+    receiptKey: text("receipt_key"),
+    receiptContentType: text("receipt_content_type"),
+    enteredByUserId: uuid("entered_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (e) => ({
+    groupEditionIdx: index("budget_entries_group_edition_idx").on(
+      e.groupId,
+      e.editionId,
+      e.entryDate,
+    ),
+    categoryIdx: index("budget_entries_category_idx").on(e.categoryId),
+    amountPositive: check(
+      "budget_entries_amount_positive",
+      sql`${e.amountCents} > 0`,
+    ),
+    receiptPaired: check(
+      "budget_entries_receipt_paired",
+      sql`(${e.receiptKey} is null) = (${e.receiptContentType} is null)`,
+    ),
+  }),
+);
+
+// What one member owes this edition when it is NOT the camp fee. Absent = the
+// camp fee. Waived is `amount_cents = 0` (the reason is asked for by
+// @quagga/core; it is not a CHECK because account erasure clears it).
+export const memberDues = pgTable(
+  "member_dues",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    amountCents: integer("amount_cents").notNull(),
+    reason: text("reason"),
+    setByUserId: uuid("set_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (d) => ({
+    groupEditionUserUniq: uniqueIndex("member_dues_group_edition_user_idx").on(
+      d.groupId,
+      d.editionId,
+      d.userId,
+    ),
+    userIdx: index("member_dues_user_idx").on(d.userId),
+    amountNonNegative: check(
+      "member_dues_amount_non_negative",
+      sql`${d.amountCents} >= 0`,
+    ),
+  }),
+);
+
+// Money a money person SAW ARRIVE in the camp's own account. Any number per
+// member (instalments need no plan). Never edited: a mistake is deleted (and
+// audited) and recorded again.
+export const duesPayments = pgTable(
+  "dues_payments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    amountCents: integer("amount_cents").notNull(),
+    receivedOn: date("received_on", { mode: "string" }).notNull(),
+    note: text("note"),
+    recordedByUserId: uuid("recorded_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (p) => ({
+    groupEditionUserIdx: index("dues_payments_group_edition_user_idx").on(
+      p.groupId,
+      p.editionId,
+      p.userId,
+    ),
+    userIdx: index("dues_payments_user_idx").on(p.userId),
+    amountPositive: check(
+      "dues_payments_amount_positive",
+      sql`${p.amountCents} > 0`,
+    ),
+  }),
+);
+
+// A member paid for something for the camp and claims it back. The claimant
+// can never decide their own claim (CHECKs below are the backstop to
+// @quagga/core `canDecideClaim`). `description` is nullable only because
+// account erasure clears it; a new claim always has one.
+export const campClaims = pgTable(
+  "camp_claims",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    claimantUserId: uuid("claimant_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    categoryId: uuid("category_id").references(() => budgetCategories.id, {
+      onDelete: "no action",
+    }),
+    amountCents: integer("amount_cents").notNull(),
+    description: text("description"),
+    receiptKey: text("receipt_key"),
+    receiptContentType: text("receipt_content_type"),
+    status: campClaimStatusEnum("status").notNull().default("submitted"),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: timestamp("decided_at", { mode: "date" }),
+    decisionNote: text("decision_note"),
+    repaidOn: date("repaid_on", { mode: "string" }),
+    repaidByUserId: uuid("repaid_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (c) => ({
+    groupEditionStatusIdx: index("camp_claims_group_edition_status_idx").on(
+      c.groupId,
+      c.editionId,
+      c.status,
+    ),
+    claimantIdx: index("camp_claims_claimant_idx").on(c.claimantUserId),
+    categoryIdx: index("camp_claims_category_idx").on(c.categoryId),
+    amountPositive: check(
+      "camp_claims_amount_positive",
+      sql`${c.amountCents} > 0`,
+    ),
+    decidedIffNotSubmitted: check(
+      "camp_claims_decided_iff_not_submitted",
+      sql`(${c.status} = 'submitted') = (${c.decidedAt} is null)`,
+    ),
+    repaidIffRepaid: check(
+      "camp_claims_repaid_on_iff_repaid",
+      sql`(${c.status} = 'repaid') = (${c.repaidOn} is not null)`,
+    ),
+    approvedHasCategory: check(
+      "camp_claims_approved_has_category",
+      sql`${c.status} not in ('approved', 'repaid') or ${c.categoryId} is not null`,
+    ),
+    notDecidedBySelf: check(
+      "camp_claims_not_decided_by_self",
+      sql`${c.decidedByUserId} is null or ${c.claimantUserId} is null or ${c.decidedByUserId} <> ${c.claimantUserId}`,
+    ),
+    notRepaidBySelf: check(
+      "camp_claims_not_repaid_by_self",
+      sql`${c.repaidByUserId} is null or ${c.claimantUserId} is null or ${c.repaidByUserId} <> ${c.claimantUserId}`,
+    ),
+    receiptPaired: check(
+      "camp_claims_receipt_paired",
+      sql`(${c.receiptKey} is null) = (${c.receiptContentType} is null)`,
+    ),
+  }),
+);
+
+// --- Camp layouts (docs/specifications/12-camp-layout-editor.md, feature-source epic #62) ---------------------
+// A camp's plan drawn to scale: a `LayoutDocument` (@quagga/types) in
+// plot-local METRES, stored as jsonb and validated by Zod on every write.
+// Geometry is data, not PostGIS (Spec 12; docs/technical-spec/21-gis-spatial-data-research.md):
+// the outline is a rectangle in v1 and a GIS polygon later, with no
+// migration either way.
+//
+// OWNED BY THE REGISTRATION (Spec 12): one layout per camp per
+// edition, through `registration_id` and nothing else. Deleting the
+// registration (or the camp, through it) deletes the plan.
+//
+// A WORKING DOCUMENT (Spec 12). Editors change it at any time in the
+// edition, whatever the registration's status. Saves are compare-and-set on
+// `version`: a save names the version it was made from, and the UPDATE
+// matches on it, so a stale editor writes nothing and is told so.
+//
+// PRIVATE TO THE CAMP. Every current member reads it; leads, co-leads and
+// `manage_layout` holders write it (@quagga/core camp-layout.ts). It shows
+// where people sleep, so it is never in a public projection, directory or
+// export other than the plot size. It holds no personal data beyond the
+// free-text labels editors write.
+export const campLayouts = pgTable(
+  "camp_layouts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+    document: jsonb("document").$type<LayoutDocument>().notNull(),
+    // Starts at 1 and goes up by one on every save.
+    version: integer("version").notNull().default(1),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (l) => ({
+    registrationUniq: uniqueIndex("camp_layouts_registration_idx").on(
+      l.registrationId,
+    ),
+    versionPositive: check(
+      "camp_layouts_version_positive",
+      sql`${l.version} >= 1`,
+    ),
+  }),
+);
+
+// What AfrikaBurn sees (Spec 12): a copy of the layout PINNED when the
+// registration is submitted or resubmitted, in the same transaction as the
+// status change. APPEND-ONLY — a resubmit adds a row, it never replaces one,
+// so the console can always say what was sent when. The org reads the latest
+// row for the registration; later edits to `camp_layouts` do not reach it
+// until the camp resubmits.
+//
+// `registration_submitted_at` is the `registrations.submitted_at` stamp of
+// the submission this snapshot belongs to — the same instant, written in the
+// same transaction — which is what ties a pin to a submission without a
+// submissions table.
+export const campLayoutSnapshots = pgTable(
+  "camp_layout_snapshots",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    layoutId: uuid("layout_id")
+      .notNull()
+      .references(() => campLayouts.id, { onDelete: "cascade" }),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    document: jsonb("document").$type<LayoutDocument>().notNull(),
+    registrationSubmittedAt: timestamp("registration_submitted_at", {
+      mode: "date",
+    }).notNull(),
+    pinnedAt: timestamp("pinned_at", { mode: "date" }).notNull().defaultNow(),
+    pinnedByUserId: uuid("pinned_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (s) => ({
+    registrationPinnedIdx: index(
+      "camp_layout_snapshots_registration_pinned_idx",
+    ).on(s.registrationId, s.pinnedAt.desc()),
+    layoutIdx: index("camp_layout_snapshots_layout_idx").on(s.layoutId),
+    versionPositive: check(
+      "camp_layout_snapshots_version_positive",
+      sql`${s.version} >= 1`,
+    ),
+  }),
+);
+
+// --- Camp gas & fuel records (docs/specifications/17-registration-power-fire-gas-water.md) --
+// An OPTIONAL camp record, not a registration answer, in the same sense as the
+// layout: what a camp is bringing that burns (LPG bottles, jerry cans, 200 L
+// barrels, fuel trailers, a note). A `GasFuelRecord` (@quagga/types) in jsonb,
+// Zod-validated on every write; totals are computed, never stored.
+//
+// OWNED BY THE REGISTRATION, one per camp per edition, cascade like
+// `camp_layouts`. Never required, never in the registration's completeness.
+//
+// `is_draft`: a copy carried forward from last year ("Start from 2026") that
+// the camp has not saved yet. Every read outside the record page ignores
+// drafts — the org review, the dashboard, section 4 and the notices.
+//
+// The fuel depot notice is EDGE-TRIGGERED and its two copies are tracked
+// separately: `camp_notified_at` (the camp's leads/admins) and
+// `wrangler_notified_at` (the wrangler, possibly deferred to assignment).
+// Both are cleared when a save turns the advice false.
+export const campGasFuelRecords = pgTable(
+  "camp_gas_fuel_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+    record: jsonb("record").$type<GasFuelRecord>().notNull(),
+    isDraft: boolean("is_draft").notNull().default(false),
+    campNotifiedAt: timestamp("camp_notified_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
+    wranglerNotifiedAt: timestamp("wrangler_notified_at", {
+      mode: "date",
+      withTimezone: true,
+    }),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (r) => ({
+    registrationUniq: uniqueIndex("camp_gas_fuel_records_registration_idx").on(
+      r.registrationId,
+    ),
+  }),
+);
+
+// --- Camp meetings (docs/specifications/13-camp-meetings-and-calendar.md, migration 0039) -----------
+// A camp's meetings for one edition: the Sunday call in March, the kitchen
+// team in April, the sunrise briefing on site. The call link, the agenda and
+// the notes live on the meeting, so the camp stops losing them to WhatsApp.
+//
+// TIME has no zone, like shifts: a calendar date plus minutes after midnight
+// plus a length, exactly as the organiser typed it (@quagga/core
+// camp-meetings.ts reads it as South African time only where it must: the
+// upcoming/past split and the .ics file).
+//
+// PRIVATE TO THE AUDIENCE. `audience` is the announcements shape (a `project`
+// audience for this same camp — the CHECK makes that structural): the whole
+// camp, or chosen camp roles. Only members in it (and the camp's leads) see
+// the meeting, its link and its notes; everyone else gets the same 404 a
+// meeting that does not exist gets. Never public, never in a directory.
+//
+// Edits are compare-and-set on `version` (details and notes alike), like the
+// layout. A cancelled meeting keeps its row and stays readable. People are
+// users and SET NULL: authored text is the camp's record, and an erased
+// author reads "Deleted account".
+export const campMeetings = pgTable(
+  "camp_meetings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    editionId: uuid("edition_id")
+      .notNull()
+      .references(() => editions.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    meetingDate: date("meeting_date", { mode: "string" }).notNull(),
+    startMinute: integer("start_minute").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    location: text("location"),
+    // https only (validated by `MeetingUrl` at the boundary, and the CHECK).
+    videoLink: text("video_link"),
+    audience: jsonb("audience").$type<MeetingAudience>().notNull(),
+    agendaMd: text("agenda_md").notNull().default(""),
+    notesMd: text("notes_md").notNull().default(""),
+    // Starts at 1 and goes up by one on every edit, cancel and notes save.
+    version: integer("version").notNull().default(1),
+    cancelledAt: timestamp("cancelled_at", { mode: "date" }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    // "Last edited by" on the notes. Null until someone writes them.
+    notesUpdatedAt: timestamp("notes_updated_at", { mode: "date" }),
+    notesUpdatedByUserId: uuid("notes_updated_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (m) => ({
+    // The meetings list and the calendar: one camp, one edition, by date.
+    groupEditionDateIdx: index("camp_meetings_group_edition_date_idx").on(
+      m.groupId,
+      m.editionId,
+      m.meetingDate,
+    ),
+    startInDay: check(
+      "camp_meetings_start_minute_in_day",
+      sql`${m.startMinute} >= 0 and ${m.startMinute} < 1440`,
+    ),
+    durationBounds: check(
+      "camp_meetings_duration_bounds",
+      sql`${m.durationMinutes} > 0 and ${m.durationMinutes} <= 1440`,
+    ),
+    versionPositive: check(
+      "camp_meetings_version_positive",
+      sql`${m.version} >= 1`,
+    ),
+    videoLinkHttps: check(
+      "camp_meetings_video_link_https",
+      sql`${m.videoLink} is null or ${m.videoLink} like 'https://%'`,
+    ),
+    audienceIsThisCamp: check(
+      "camp_meetings_audience_is_this_camp",
+      sql`(${m.audience}->>'kind') = 'project' and (${m.audience}->>'groupId') = ${m.groupId}::text`,
+    ),
+    cancelledPaired: check(
+      "camp_meetings_cancelled_by_needs_cancelled_at",
+      sql`${m.cancelledByUserId} is null or ${m.cancelledAt} is not null`,
+    ),
+  }),
+);
+
+// "Who came": the note-taker's tick list. A record of who was there, not a
+// register and not an RSVP. Keyed by USER, not membership, so archiving a
+// member keeps the record of meetings they came to; account erasure deletes
+// their rows explicitly (apps/web/lib/account-sanitize.ts).
+export const campMeetingAttendees = pgTable(
+  "camp_meeting_attendees",
+  {
+    meetingId: uuid("meeting_id")
+      .notNull()
+      .references(() => campMeetings.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    markedByUserId: uuid("marked_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (a) => ({
+    pk: primaryKey({ columns: [a.meetingId, a.userId] }),
+    userIdx: index("camp_meeting_attendees_user_idx").on(a.userId),
+  }),
+);
+
+// --- Member records (docs/specifications/16-member-notes-and-duplicate-hints.md) ---------------------------
+//
+// PRIVATE NOTES a camp keeps about one of its people. Read and written only by
+// the camp's leads, co-leads and `member_notes` holders (@quagga/core
+// member-records.ts); never by the member, other members or the org. Keyed by
+// (camp, subject USER), not membership, so archiving a member keeps them (they
+// may come back); `leaveCamp` and account erasure delete them explicitly in
+// their own transactions (apps/web/lib/groups-store.ts, account-sanitize.ts).
+// The author is a users row (set null if it were ever hard-deleted; erasure
+// tombstones the row, so a departed author reads as "Departed Burner").
+export const memberNotes = pgTable(
+  "member_notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    subjectUserId: uuid("subject_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // ENCRYPTED AT REST, exactly like `burner_bios.medical_notes`: AES-256-GCM
+    // base64 ciphertext via @quagga/db/crypto, encrypted and decrypted at the
+    // apps/web boundary (member-records-store.ts). Never plaintext: with no
+    // PGCRYPTO_KEY a note is refused, not stored (Ryan, 17 Oct 2026).
+    body: text("body").notNull(),
+    authorUserId: uuid("author_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    // Who last edited it (only the author may edit; null until an edit).
+    editedByUserId: uuid("edited_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (n) => ({
+    // A member's notes, newest first; and the roster's per-member counts.
+    groupSubjectIdx: index("member_notes_group_subject_idx").on(
+      n.groupId,
+      n.subjectUserId,
+      n.createdAt,
+    ),
+    // Erasure deletes by subject across every camp.
+    subjectIdx: index("member_notes_subject_idx").on(n.subjectUserId),
+    // `body` is CIPHERTEXT (see the note on `body` above), so the 2,000-
+    // character cap on the text is enforced by Zod before encryption; this
+    // bounds what a 2,000-character note can encrypt to: Zod counts UTF-16
+    // units (≤ 3 UTF-8 bytes each), so base64(12 + 16 + 6,000 bytes) = 8,040.
+    bodyCiphertextLength: check(
+      "member_notes_body_ciphertext_length",
+      sql`char_length(${n.body}) between 1 and 8040`,
+    ),
+  }),
+);
+
+// A "possible duplicate" hint someone dismissed ("Not the same person"). The
+// hints themselves are computed on read from similar names and never stored;
+// only the dismissal is, once per camp per pair. The pair is ORDERED
+// (user_a < user_b) so each pair has exactly one row, enforced by the check
+// and the primary key. Leaving the camp or erasing either account deletes it.
+export const memberDuplicateDismissals = pgTable(
+  "member_duplicate_dismissals",
+  {
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    userAId: uuid("user_a_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userBId: uuid("user_b_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dismissedByUserId: uuid("dismissed_by_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  },
+  (d) => ({
+    pk: primaryKey({ columns: [d.groupId, d.userAId, d.userBId] }),
+    userBIdx: index("member_duplicate_dismissals_user_b_idx").on(d.userBId),
+    userAIdx: index("member_duplicate_dismissals_user_a_idx").on(d.userAId),
+    ordered: check(
+      "member_duplicate_dismissals_ordered_pair",
+      sql`${d.userAId} < ${d.userBId}`,
     ),
   }),
 );

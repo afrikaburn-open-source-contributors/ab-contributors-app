@@ -211,6 +211,111 @@
       "when": 1786542882660,
       "tag": "0029_blue_monster_badoon",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1790428209411,
+      "tag": "0030_epics_expiry_safety_docs_campmates",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1790454686776,
+      "tag": "0031_announcements_and_direct_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1790469778169,
+      "tag": "0032_camp_roster_logistics",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1790551031056,
+      "tag": "0033_archive_former_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1790827334617,
+      "tag": "0034_camp_shifts",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1790864736463,
+      "tag": "0035_onboarding_progress",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1791842780744,
+      "tag": "0036_work_access_passes",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1791929844193,
+      "tag": "0037_camp_money",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1791966523881,
+      "tag": "0038_camp_layouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1792025833638,
+      "tag": "0039_camp_meetings",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1792066351926,
+      "tag": "0040_nice_solo",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1792088869046,
+      "tag": "0041_dapper_deadpool",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1792145070219,
+      "tag": "0042_member_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1792196301516,
+      "tag": "0043_cooing_rockslide",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1792359265241,
+      "tag": "0044_rainy_peter_quill",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Check, Info } from "lucide-react";
 import type { ProjectPermissions } from "@quagga/types";
-import { isPermissionsLockedKind } from "@quagga/core";
+import { isPermissionsLockedKind, kindMayHoldMemberNotes } from "@quagga/core";
 import { Button } from "@quagga/ui/components/button";
 import { Switch } from "@quagga/ui/components/switch";
 import { toast } from "@quagga/ui/components/toast";
@@ -29,9 +29,21 @@ export function privilegeSummary(p: ProjectPermissions): string {
         : `Can send questionnaires (${scope.length} audience${scope.length === 1 ? "" : "s"})`,
     );
   }
+  if (p.post_announcements) {
+    const scope = p.post_announcements.audienceRoles;
+    parts.push(
+      scope === "all"
+        ? "Can post announcements"
+        : `Can post announcements (${scope.length} audience${scope.length === 1 ? "" : "s"})`,
+    );
+  }
   if (p.manage_roles) parts.push("Manages roles");
   else if (p.assign_roles) parts.push("Assigns roles");
   if (p.manage_members) parts.push("Manages invites");
+  if (p.manage_money) parts.push("Manages money");
+  if (p.manage_layout) parts.push("Edits the layout");
+  if (p.schedule_meetings) parts.push("Schedules meetings");
+  if (p.member_notes) parts.push("Keeps member notes");
   return parts.length ? parts.join(" · ") : "No extra privileges";
 }
 
@@ -81,6 +93,7 @@ export function PrivilegeToggles({
   disabled,
   roles,
   idPrefix,
+  memberNotesAllowed = true,
 }: {
   value: ProjectPermissions;
   onChange: (next: ProjectPermissions) => void;
@@ -88,6 +101,9 @@ export function PrivilegeToggles({
   /** Every role in the camp — the audience candidates for questionnaires. */
   roles: RoleVM[];
   idPrefix: string;
+  /** False for the baseline role: everyone holds it, so it may never keep
+   * member notes (`kindMayHoldMemberNotes`; the server clamps it too). */
+  memberNotesAllowed?: boolean;
 }) {
   const mq = value.manage_questionnaires;
   const scopeAll = mq?.audienceRoles === "all";
@@ -113,6 +129,42 @@ export function PrivilegeToggles({
     onChange(rest);
   }
 
+  // `post_announcements` carries the same shape of limit as
+  // `manage_questionnaires` (epic #56): audience roles + may-require-ack.
+  const pa = value.post_announcements;
+  const annAll = pa?.audienceRoles === "all";
+  const annIds = pa && pa.audienceRoles !== "all" ? pa.audienceRoles : [];
+
+  function toggleAnnouncements(on: boolean) {
+    if (on) {
+      onChange({
+        ...value,
+        post_announcements: {
+          audienceRoles: baseline ? [baseline.id] : "all",
+          mayRequireAck: false,
+        },
+      });
+      return;
+    }
+    const { post_announcements: _dropped, ...rest } = value;
+    void _dropped;
+    onChange(rest);
+  }
+
+  function setAnnouncementScopeAll() {
+    if (!pa) return;
+    onChange({ ...value, post_announcements: { ...pa, audienceRoles: "all" } });
+  }
+
+  function toggleAnnouncementRole(roleId: string) {
+    if (!pa) return;
+    const current = pa.audienceRoles === "all" ? [] : pa.audienceRoles;
+    const next = current.includes(roleId)
+      ? current.filter((id) => id !== roleId)
+      : [...current, roleId];
+    onChange({ ...value, post_announcements: { ...pa, audienceRoles: next } });
+  }
+
   function setScopeAll() {
     if (!mq) return;
     onChange({
@@ -121,6 +173,8 @@ export function PrivilegeToggles({
     });
   }
 
+  /** Adds or removes one role from `manage_questionnaires`' audience; from
+   * "all", it starts a fresh list. */
   function toggleScopeRole(roleId: string) {
     if (!mq) return;
     const current = mq.audienceRoles === "all" ? [] : mq.audienceRoles;
@@ -211,6 +265,60 @@ export function PrivilegeToggles({
       </PrivilegeRow>
 
       <PrivilegeRow
+        label="Can post announcements"
+        checked={!!pa}
+        disabled={disabled}
+        onChange={toggleAnnouncements}
+      >
+        {pa && (
+          <div className="mt-1 flex flex-col gap-2 rounded-md bg-muted/40 p-3">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Who they can announce to
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={setAnnouncementScopeAll}
+                className={`${chip} ${annAll ? chipOn : chipOff}`}
+                aria-pressed={annAll}
+              >
+                Any audience
+              </button>
+              {audienceRoles.map((r) => {
+                const on = !annAll && annIds.includes(r.id);
+                return (
+                  <button
+                    key={`${idPrefix}-ann-${r.id}`}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => toggleAnnouncementRole(r.id)}
+                    className={`${chip} ${on ? chipOn : chipOff}`}
+                    aria-pressed={on}
+                  >
+                    {r.emoji ? `${r.emoji} ` : ""}
+                    {r.name}
+                  </button>
+                );
+              })}
+            </div>
+            <PrivilegeRow
+              label="May send must-acknowledge announcements"
+              hint="Must-acknowledge fills the screen until people tick that they've read it — leads only, usually."
+              checked={!!pa.mayRequireAck}
+              disabled={disabled}
+              onChange={(v) =>
+                onChange({
+                  ...value,
+                  post_announcements: { ...pa, mayRequireAck: v },
+                })
+              }
+            />
+          </div>
+        )}
+      </PrivilegeRow>
+
+      <PrivilegeRow
         label="Can assign roles to members"
         hint={
           value.manage_roles
@@ -237,6 +345,44 @@ export function PrivilegeToggles({
         disabled={disabled}
         onChange={(v) => onChange({ ...value, manage_members: v || undefined })}
       />
+
+      <PrivilegeRow
+        label="Can manage money"
+        hint="The budget, every member's dues and every claim. Without it, members see the totals and their own."
+        checked={!!value.manage_money}
+        disabled={disabled}
+        onChange={(v) => onChange({ ...value, manage_money: v || undefined })}
+      />
+
+      <PrivilegeRow
+        label="Can edit the camp layout"
+        hint="Draw and change the camp's plan. Every member can see it; AfrikaBurn sees the copy sent with the registration."
+        checked={!!value.manage_layout}
+        disabled={disabled}
+        onChange={(v) => onChange({ ...value, manage_layout: v || undefined })}
+      />
+
+      <PrivilegeRow
+        label="Can schedule meetings"
+        hint="Schedule, move and cancel the camp's meetings, and write the notes and who came. Members see only the meetings meant for them."
+        checked={!!value.schedule_meetings}
+        disabled={disabled}
+        onChange={(v) =>
+          onChange({ ...value, schedule_meetings: v || undefined })
+        }
+      />
+
+      {memberNotesAllowed && (
+        <PrivilegeRow
+          label="Can keep private member notes"
+          hint="Read and write the camp's private notes about its members. The member doesn't see them. The camp's leads, co-leads and captains always can, and only they may export a member's notes."
+          checked={!!value.member_notes}
+          disabled={disabled}
+          onChange={(v) =>
+            onChange({ ...value, member_notes: v || undefined })
+          }
+        />
+      )}
     </div>
   );
 }
@@ -302,6 +448,7 @@ export function PrivilegeEditor({
         disabled={disabled}
         roles={roles}
         idPrefix={role.id}
+        memberNotesAllowed={kindMayHoldMemberNotes(role.kind)}
       />
       {!disabled && dirty && (
         <Button

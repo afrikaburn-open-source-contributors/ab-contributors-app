@@ -20,15 +20,23 @@ roadmap bullet — this doc is the first dedicated technical record of it.
 | §15                           | PREVYR-002, PREVYR-013 (duplicate last year's submission)                         | ✅             | `packages/core/src/registration-carry-forward.ts`; fills only empty fields, in one transaction, never marks a section complete on the camp's behalf                     |
 | §15                           | PREVYR-003 (carry camper data forward)                                            | ✅             | `packages/core/src/bio-carry-forward.ts` — the burner's own bio, since camper data is self-owned (see [`03-burner-bio-and-profiles.md`](03-burner-bio-and-profiles.md)) |
 | §15                           | PREVYR-012 (start a new submission)                                               | ✅             | "Start fresh" path                                                                                                                                                      |
-| §15                           | PREVYR-001 (view all previous submissions)                                        | 🚧             | Only the single most recent prior submission is offered (`limit 1`); no list, no way to open an older year                                                              |
+| §15                           | PREVYR-001 (view all previous submissions)                                        | ✅             | Camp `/registration/history` lists earlier editions; unsent-edit rows are labelled, not treated as submitted                                                            |
 | §15                           | PREVYR-008 (update only changed sections)                                         | 🚧             | Deliberately does the opposite by design — see Drift                                                                                                                    |
-| §15                           | PREVYR-009, PREVYR-010 (compare against previous year; flag changed fields)       | 🚧             | Built, but reviewer-side only, and only when the registration was actually carried forward (`carriedForwardFromId` set) — a camp that starts fresh gets no comparison   |
-| §15                           | PREVYR-014 (duplicate another, non-latest, previous submission)                   | ❌             | Most recent only                                                                                                                                                        |
+| §15                           | PREVYR-009, PREVYR-010 (compare against previous year; flag changed fields)       | ✅             | Shared `RegistrationChanges` on camp (`/registration/changes`) and org review; prior via `selectComparisonPrior` (carried source, else most recent earlier submitted) |
+| §15                           | PREVYR-014 (duplicate another, non-latest, previous submission)                   | ✅             | Camp may pick any strictly earlier same-camp submitted edition as carry-forward source (server re-validates)                                                            |
 | §15                           | PREVYR-015 (start from a template)                                                | ❌             |                                                                                                                                                                         |
 | §15                           | PREVYR-016 (flag camper details for re-confirmation)                              | 🚧             | The bio is re-walked every edition (`completedAt: null` on carry), which serves as re-confirmation without a dedicated "changed since last year" flag                   |
 | §15                           | PREVYR-017, PREVYR-019–021 (safety certs, insurance, fire/gas — flagged/expiring) | ❌ (vacuously) | Nothing carries because none of these are captured at all (see [`06-registration-and-review.md`](06-registration-and-review.md) Drift)                                  |
 | §15                           | PREVYR-022, PREVYR-024, PREVYR-025 (WAP, budget, arrival-date re-confirmation)    | 🚧             | WAP and arrival date are excluded from carry-forward by design (re-asked every year); the declared budget does carry                                                    |
 | §15                           | PREVYR-023 (ticket re-confirmation)                                               | ❌             | Tickets are not modelled at all                                                                                                                                         |
+
+_[Spec 17](../specifications/17-registration-power-fire-gas-water.md) (in review): the optional gas and
+fuel record (`camp_gas_fuel_records`) can be started from the most recent
+earlier edition's saved record, stored as a draft (`is_draft`) that counts
+for nothing until the camp saves it. This is partial PREVYR-006 and
+PREVYR-007. The section 4 gates are Form 2 answers and do not carry. PREVYR-017
+and PREVYR-019 to PREVYR-021 stay ❌ (not built): Spec 17 captures no safety
+certificates, insurance, or fire or gas documentation._
 
 ## Drift
 
@@ -42,6 +50,13 @@ roadmap bullet — this doc is the first dedicated technical record of it.
 > field every year and pre-fills only Form-1. Recommendation: record this
 > reconciliation as a proposed Decision Record rather than leaving an
 > unrecorded product choice in `docs/roadmap.md` alone.
+
+_[Spec 12](../specifications/12-camp-layout-editor.md) (in review, held for Decision 011)
+offers editors a one-click "Start from last year's layout" that copies the
+camp's drawn layout from its most recent earlier edition into a new edition
+with no layout (`PREVYR-005`). It is never automatic and leaves the
+registration fields' rollover rule unchanged; `docs/roadmap.md` still says
+the layout diagram starts empty every year._
 
 ## How it is built
 

@@ -1,9 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "dependabot/**": false
+    }
+  },
   "crons": [
     {
       "path": "/api/account/deletion-sweep",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/account/id-retention-sweep",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/messages/expiry-sweep",
+      "schedule": "45 3 * * *"
     }
   ]
 }

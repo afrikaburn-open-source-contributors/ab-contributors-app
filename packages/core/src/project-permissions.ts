@@ -11,6 +11,7 @@
 import type {
   ManageQuestionnairesScope,
   MembershipRole,
+  PostAnnouncementsScope,
   ProjectPermissionKey,
   ProjectPermissions,
   ProjectRoleKind,
@@ -48,6 +49,13 @@ export function hasProjectPermission(
   for (const p of m.rolePermissions) {
     if (key === "manage_questionnaires") {
       if (p.manage_questionnaires) return true;
+      continue;
+    }
+    // A scoped privilege: holding it at all is the presence of its config.
+    // Checked explicitly, never by the `=== true` below — the stored value is
+    // an object, so a truthiness slip there would silently deny every holder.
+    if (key === "post_announcements") {
+      if (p.post_announcements) return true;
       continue;
     }
     if (key === "assign_roles" && p.manage_roles === true) return true;
@@ -96,6 +104,46 @@ export function canManageQuestionnaireAudience(
   return req.targetRoleIds.every((id) => allowed.has(id));
 }
 
+/**
+ * May the member post a camp ANNOUNCEMENT to these target roles? The
+ * `post_announcements` twin of `canManageQuestionnaireAudience`, with the same
+ * union-of-granting-roles rule:
+ *
+ * - lead/admin → always allowed (the irrevocable backstop).
+ * - otherwise some held role must grant `post_announcements`, and across those
+ *   roles: a must-acknowledge send needs `mayRequireAck` on at least one; the
+ *   audience is allowed if any granting role says `"all"`, else every targeted
+ *   role id must be inside the union of their `audienceRoles`.
+ *
+ * Targeting the whole camp is targeting the baseline role id (the caller maps
+ * "everyone" to it, exactly as for questionnaires).
+ */
+export function canPostAnnouncementAudience(
+  m: PermissionMembership,
+  req: { targetRoleIds: readonly string[]; requireAck: boolean },
+): boolean {
+  if (isPermissionBackstop(m.structuralRole)) return true;
+
+  let granted = false;
+  let allowAll = false;
+  let mayRequireAck = false;
+  const allowed = new Set<string>();
+  for (const p of m.rolePermissions) {
+    const scope: PostAnnouncementsScope | undefined = p.post_announcements;
+    if (!scope) continue;
+    granted = true;
+    if (scope.mayRequireAck) mayRequireAck = true;
+    if (scope.audienceRoles === "all") allowAll = true;
+    else for (const id of scope.audienceRoles) allowed.add(id);
+  }
+  if (!granted) return false;
+  if (req.requireAck && !mayRequireAck) return false;
+  if (allowAll) return true;
+  // An empty target list addresses nobody; it is never a way past the scope.
+  if (req.targetRoleIds.length === 0) return false;
+  return req.targetRoleIds.every((id) => allowed.has(id));
+}
+
 // --- Captain lock + kind-derived permission rules -------------------------
 
 /** The full permissions object (every privilege, all audiences, may block). */
@@ -106,6 +154,11 @@ export function allProjectPermissions(): ProjectPermissions {
     assign_roles: true,
     manage_roles: true,
     manage_members: true,
+    post_announcements: { audienceRoles: "all", mayRequireAck: true },
+    manage_money: true,
+    manage_layout: true,
+    schedule_meetings: true,
+    member_notes: true,
   };
 }
 
@@ -119,15 +172,30 @@ export function isPermissionsLockedKind(kind: ProjectRoleKind): boolean {
 }
 
 /**
- * Coerce a permissions object to what a role of `kind` is ALLOWED to store.
- * Captain → forced to all (locked). Every other kind keeps the supplied
- * permissions unchanged.
+ * May a role of `kind` hold `member_notes`? Not the baseline role: every
+ * member holds it implicitly, so `member_notes` on it would open the camp's
+ * private notes to the whole camp — "nobody else in the camp"
+ * (docs/specifications/16-member-notes-and-duplicate-hints.md §"Who keeps notes").
+ */
+export function kindMayHoldMemberNotes(kind: ProjectRoleKind): boolean {
+  return kind !== "baseline";
+}
+
+/**
+ * Coerce a permissions object to what a role of `kind` is ALLOWED to hold.
+ * Captain → forced to all (locked). Baseline → never `member_notes`. Every
+ * other kind keeps the supplied permissions unchanged. Applied on write AND
+ * on every read, so a row stored before a rule existed is clamped too.
  */
 export function enforceKindPermissions(
   kind: ProjectRoleKind,
   permissions: ProjectPermissions,
 ): ProjectPermissions {
   if (isPermissionsLockedKind(kind)) return allProjectPermissions();
+  if (!kindMayHoldMemberNotes(kind) && permissions.member_notes !== undefined) {
+    const { member_notes: _dropped, ...rest } = permissions;
+    return rest;
+  }
   return permissions;
 }
 
@@ -144,7 +212,24 @@ export function roleGrantsElevatedPrivileges(
   permissions: ProjectPermissions,
 ): boolean {
   if (isPermissionsLockedKind(kind)) return true;
+  // `manage_money` opens every member's dues and claims (camp-budget spec):
+  // handing it out is the same kind of act as handing out member management,
+  // so an `assign_roles`-only holder may not do it either.
+  //
+  // `manage_layout` rewrites the camp's plan — what AfrikaBurn is sent with
+  // the registration at the next submit, and where everyone sleeps. Handing
+  // it out is a lead's decision, so it rides the same rule.
   return (
-    permissions.manage_roles === true || permissions.manage_members === true
+    permissions.manage_roles === true ||
+    permissions.manage_members === true ||
+    permissions.manage_money === true ||
+    permissions.manage_layout === true ||
+    // `schedule_meetings` sends notices to the whole camp, writes the notes
+    // that become the camp's record and ticks who came. Handing that out is
+    // a lead's decision too.
+    permissions.schedule_meetings === true ||
+    // `member_notes` opens the camp's private notes about every member
+    // (docs/specifications/16-member-notes-and-duplicate-hints.md): who reads those is a lead's decision.
+    permissions.member_notes === true
   );
 }

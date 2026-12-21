@@ -1,26 +1,44 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { PROJECT_ADMIN_ROLES } from "@quagga/types";
+import { ArrowLeft, GitCompare, History } from "lucide-react";
+import type { LayoutDocument } from "@quagga/types";
+import {
+  canViewCampRegistration,
+  briefGasFuelSummary,
+  extinguisherEstimate,
+  fuelDepotAdvice,
+  getLayoutCatalog,
+  suggestGatesFromLayout,
+  formatPlotSize,
+  pastSubmittedRegistrations,
+  selectComparisonPrior,
+} from "@quagga/core";
 import { PreviewNotice } from "@/components/preview-notice";
-import { RegistrationWizard } from "@/components/registration/registration-wizard";
+import {
+  RegistrationWizard,
+  type WizardSafety,
+} from "@/components/registration/registration-wizard";
+import { findCampWrangler, getSavedGasFuelRecord } from "@/lib/gas-fuel-store";
 import { RegistrationSummary } from "@/components/registration/registration-summary";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getCurrentCampUser, enforceGate } from "@/lib/session";
 import { isDatabaseConfigured } from "@/lib/config";
 import { getActiveEdition } from "@/lib/edition";
 import {
-  findCarryForwardSource,
   getDeclaredSupplierIds,
   getDeclaredSuppliers,
   getRegistration,
   getRegistrationCampContext,
   getSectionReviews,
   isEditableStatus,
+  listPriorRegistrations,
   listSuppliersForPicker,
+  toCarryForwardSource,
   type RegistrationValues,
 } from "@/lib/registration-store";
 import { CarryForwardBanner } from "@/components/registration/carry-forward-banner";
+import type { WizardLayout } from "@/components/registration/layout-section-card";
+import { loadCampLayout, loadLayoutAccess } from "@/lib/camp-layout-store";
 import {
   saveRegistrationDraftAction,
   submitRegistrationAction,
@@ -48,9 +66,12 @@ function emptyValues(description: string | null): RegistrationValues {
     s3GiftingFood: null,
     s4ExpectedPopulation: null,
     s4FirstArrivalDate: null,
-    s4WorkAccessPasses: null,
     s4AreaDimensions: null,
     s4LayoutUploadUrls: [],
+    s4HasGenerator: null,
+    s4HasFire: null,
+    s4FireKinds: [],
+    s4HasGasOrFuel: null,
     s5AmplifiedMusic: null,
     s5SoundPlan: null,
     s5PlacementFirstChoice: null,
@@ -66,6 +87,10 @@ function emptyValues(description: string | null): RegistrationValues {
   };
 }
 
+/**
+ * The camp's registration for the active edition: the wizard while it is a
+ * draft or has changes requested, the locked summary otherwise.
+ */
 export default async function RegistrationPage({
   params,
 }: {
@@ -92,16 +117,33 @@ export default async function RegistrationPage({
   const context = await getRegistrationCampContext(slug, campUser.id, edition);
   if (!context) notFound();
 
-  // Only a lead/admin may edit or view the registration workspace.
-  if (!context.role || !PROJECT_ADMIN_ROLES.includes(context.role)) {
+  // Only a lead/admin may edit or view the registration workspace — the same
+  // @quagga/core predicate that guards its read-only companions (history,
+  // changes), so the workspace and its history can never disagree on who.
+  if (!canViewCampRegistration(context.role)) {
     redirect(`/camps/${slug}`);
   }
 
-  const registration = await getRegistration(
-    context.group.id,
-    context.editionId,
-  );
+  const [registration, priors] = await Promise.all([
+    getRegistration(context.group.id, context.editionId),
+    // Every earlier registration of this camp (a handful of rows): the
+    // carry-forward choices, the "Past registrations" link and the "what
+    // changed" link all read this one list.
+    listPriorRegistrations(context.group.id, context.editionYear),
+  ]);
   const status = registration?.status ?? "draft";
+  const target = {
+    groupId: context.group.id,
+    editionYear: context.editionYear,
+  };
+  const hasPast = pastSubmittedRegistrations(priors, target).length > 0;
+  const comparisonPrior = selectComparisonPrior({
+    current: {
+      ...target,
+      carriedForwardFromId: registration?.carriedForwardFromId ?? null,
+    },
+    candidates: priors,
+  });
 
   const header = (
     <header className="mb-6 flex flex-col gap-2">
@@ -120,6 +162,31 @@ export default async function RegistrationPage({
           {context.group.name}
         </h1>
       </div>
+      {hasPast || comparisonPrior ? (
+        <nav
+          aria-label="Earlier registrations"
+          className="flex flex-wrap gap-x-4 gap-y-1 text-sm"
+        >
+          {comparisonPrior && isEditableStatus(status) ? (
+            <Link
+              href={`/camps/${slug}/registration/changes`}
+              className="inline-flex items-center gap-1.5 text-accent hover:underline"
+            >
+              <GitCompare className="h-4 w-4" aria-hidden />
+              What changed since {comparisonPrior.prior.editionYear}
+            </Link>
+          ) : null}
+          {hasPast ? (
+            <Link
+              href={`/camps/${slug}/registration/history`}
+              className="inline-flex items-center gap-1.5 text-accent hover:underline"
+            >
+              <History className="h-4 w-4" aria-hidden />
+              Past registrations
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
     </header>
   );
 
@@ -152,9 +219,12 @@ export default async function RegistrationPage({
           s3GiftingFood: registration.s3GiftingFood,
           s4ExpectedPopulation: registration.s4ExpectedPopulation,
           s4FirstArrivalDate: registration.s4FirstArrivalDate,
-          s4WorkAccessPasses: registration.s4WorkAccessPasses,
           s4AreaDimensions: registration.s4AreaDimensions,
           s4LayoutUploadUrls: registration.s4LayoutUploadUrls,
+          s4HasGenerator: registration.s4HasGenerator,
+          s4HasFire: registration.s4HasFire,
+          s4FireKinds: registration.s4FireKinds ?? [],
+          s4HasGasOrFuel: registration.s4HasGasOrFuel,
           s5AmplifiedMusic: registration.s5AmplifiedMusic,
           s5SoundPlan: registration.s5SoundPlan,
           s5PlacementFirstChoice: registration.s5PlacementFirstChoice,
@@ -170,20 +240,78 @@ export default async function RegistrationPage({
         }
       : emptyValues(context.group.description);
 
+    // Section 4's camp layout (Spec 12): the size
+    // from a drawn layout, or the way in to draw one. Null where a layout
+    // does not apply (not a theme camp), through the same access check the
+    // layout page takes.
+    const layoutAccess = await loadLayoutAccess(slug, campUser.id);
+    let layout: WizardLayout | null = null;
+    let liveLayout: LayoutDocument | null = null;
+    if (layoutAccess) {
+      const view = await loadCampLayout(layoutAccess, {
+        id: context.editionId,
+        year: context.editionYear,
+      });
+      liveLayout = view.layout?.document ?? null;
+      layout = {
+        plotSize: view.summary ? formatPlotSize(view.summary) : null,
+        lastYear:
+          view.lastYear && layoutAccess.canEdit
+            ? {
+                editionYear: view.lastYear.editionYear,
+                size: formatPlotSize(view.lastYear.summary),
+                objectCount: view.lastYear.summary.totalObjectCount,
+              }
+            : null,
+        canStart: view.registration !== null,
+      };
+    }
+
+    // Section 4's safety context (docs/specifications/17-registration-power-fire-gas-water.md): the gate
+    // suggestions and the extinguishers from the LIVE layout (camp surfaces
+    // read the working plan; the org reads the pinned one), and the SAVED gas
+    // & fuel record — never a draft.
+    const [savedGasFuel, wrangler] = registration
+      ? await Promise.all([
+          getSavedGasFuelRecord(registration.id),
+          findCampWrangler(context.group.id, context.editionId),
+        ])
+      : [null, null];
+    const safety: WizardSafety = {
+      editionEndDate: edition.endDate,
+      suggestions: suggestGatesFromLayout(liveLayout),
+      extinguishers: liveLayout
+        ? extinguisherEstimate(
+            liveLayout,
+            getLayoutCatalog(context.editionYear),
+          )
+        : null,
+      gasFuel: {
+        savedSummary: savedGasFuel
+          ? briefGasFuelSummary(savedGasFuel.record)
+          : null,
+        advice: savedGasFuel ? fuelDepotAdvice(savedGasFuel.record) : false,
+        wranglerName: wrangler?.name ?? null,
+      },
+    };
+
     // The carry-forward offer, only while it is still an offer: once this
     // year's draft has been seeded there is nothing to bring across, and a
     // banner that stays put after you have pressed it reads as a failure.
-    const carryForwardSource = registration?.carriedForwardAt
-      ? null
-      : await findCarryForwardSource(context.group.id, context.editionYear);
+    //
+    // Every earlier edition is offered, newest first (PREVYR-014); the server
+    // re-validates whichever one comes back.
+    const carryForwardSources = registration?.carriedForwardAt
+      ? []
+      : priors.map(toCarryForwardSource);
 
     return (
       <>
         {header}
-        {carryForwardSource ? (
+        {carryForwardSources.length > 0 ? (
           <CarryForwardBanner
             slug={slug}
-            source={carryForwardSource}
+            sources={carryForwardSources}
             editionYear={context.editionYear}
           />
         ) : null}
@@ -198,6 +326,8 @@ export default async function RegistrationPage({
           decisionReason={registration?.decisionReason ?? null}
           viewerUserId={campUser.id}
           blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
+          layout={layout}
+          safety={safety}
           saveAction={saveRegistrationDraftAction}
           submitAction={submitRegistrationAction}
           withdrawAction={withdrawRegistrationAction}

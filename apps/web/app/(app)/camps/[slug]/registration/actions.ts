@@ -5,12 +5,15 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { canReplyToSectionReview } from "@quagga/core";
 import {
+  FIRE_KINDS,
+  FireKind,
   OperatingHours,
   PROJECT_ADMIN_ROLES,
   type MembershipRole,
 } from "@quagga/types";
 import { requireCampUser, getOrgGroup } from "@/lib/session";
 import { getActiveEdition } from "@/lib/edition";
+import { activeMembership } from "@quagga/db";
 import { db, schema } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import {
@@ -76,9 +79,12 @@ const VALUE_LABELS: Record<string, string> = {
   s3GiftingFood: "Gifting food?",
   s4ExpectedPopulation: "Expected population",
   s4FirstArrivalDate: "First arrival date",
-  s4WorkAccessPasses: "Work Access Passes",
   s4AreaDimensions: "Camp area dimensions",
   s4LayoutUploadUrls: "Layout sketches / plans",
+  s4HasGenerator: "Will you bring a generator?",
+  s4HasFire: "Will your camp have any fire?",
+  s4FireKinds: "Which kinds of fire?",
+  s4HasGasOrFuel: "Will you bring LPG gas or liquid fuel?",
   s5AmplifiedMusic: "Sound level (SOOP)",
   s5SoundPlan: "Sound plan",
   s5PlacementFirstChoice: "Placement — first choice",
@@ -139,9 +145,22 @@ const RegistrationValuesSchema = z.object({
     .transform((v) => v ?? null),
   s4ExpectedPopulation: nullableInt(1_000_000),
   s4FirstArrivalDate: nullableText(40),
-  s4WorkAccessPasses: nullableInt(100_000),
   s4AreaDimensions: nullableText(200),
   s4LayoutUploadUrls: z.array(z.string().url().max(2000)).max(4).default([]),
+  s4HasGenerator: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? null),
+  s4HasFire: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? null),
+  // Only the stable keys; anything else is refused at the boundary.
+  s4FireKinds: z.array(FireKind).max(FIRE_KINDS.length).default([]),
+  s4HasGasOrFuel: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? null),
   s5AmplifiedMusic: nullableText(200),
   s5SoundPlan: nullableText(8000),
   s5PlacementFirstChoice: nullableText(200),
@@ -190,6 +209,7 @@ async function requireCampAdmin(slug: string): Promise<
       and(
         eq(schema.memberships.userId, user.id),
         eq(schema.memberships.groupId, group.id),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -244,6 +264,7 @@ export async function submitRegistrationAction(
     groupId: gate.group.id,
     editionId: gate.editionId,
     action,
+    actorUserId: gate.userId,
   });
   if (!result.ok) return result;
 
@@ -357,6 +378,7 @@ export async function replyToSectionReviewAction(
       and(
         eq(schema.memberships.userId, user.id),
         eq(schema.memberships.groupId, target.groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -374,6 +396,7 @@ export async function replyToSectionReviewAction(
           eq(schema.memberships.userId, user.id),
           eq(schema.memberships.groupId, org.id),
           inArray(schema.memberships.role, ["god", "org_staff"]),
+          activeMembership(),
         ),
       )
       .limit(1);
@@ -420,15 +443,33 @@ async function notifySubmitted(input: {
 }
 
 /**
- * Bring the camp's most recent prior registration across into this year's draft
- * (roadmap R1, previous-year duplication).
+ * The chosen source, when the camp picked one (PREVYR-014). Absent means "the
+ * most recent", part one's behaviour. A malformed id is refused here; a
+ * well-formed one naming another camp's row, or this edition's, is refused by
+ * the store against the row the database actually holds.
+ */
+const CarryForwardSourceSchema = z.string().uuid().optional();
+
+/**
+ * Bring a prior registration across into this year's draft (roadmap R1,
+ * previous-year duplication) — the most recent one, or whichever earlier
+ * edition the camp chose.
  *
  * Gated on lead/admin like every other write here. The store decides what
  * carries and what a camp must re-answer; this action only checks who is asking.
  */
 export async function carryForwardRegistrationAction(
   slug: string,
+  rawSourceRegistrationId?: unknown,
 ): Promise<CarryForwardResult> {
+  const parsed = CarryForwardSourceSchema.safeParse(rawSourceRegistrationId);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "We can't find an earlier registration for this camp.",
+    };
+  }
+
   const gate = await requireCampAdmin(slug);
   if (!gate.ok) return { ok: false, error: gate.error };
 
@@ -436,6 +477,7 @@ export async function carryForwardRegistrationAction(
     group: gate.group,
     editionId: gate.editionId,
     editionYear: gate.editionYear,
+    sourceRegistrationId: parsed.data,
   });
   if (!result.ok) return result;
 

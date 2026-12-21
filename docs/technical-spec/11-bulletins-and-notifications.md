@@ -16,7 +16,7 @@ inbox.
 
 | Requirements §                | IDs                                               | Status | Notes                                                                                                                            |
 | ------------------------- | ------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| §4a Camper communications | COMM-012 (group communications and announcements) | 🚧     | Org → audience broadcast exists; no camp-level announcement surface — a camp's only broadcast channel is a project questionnaire |
+| §4a Camper communications | COMM-012 (group communications and announcements) | ✅     | Camp announcements on the bulletin spine (`group_id`, pin, must-ack, schedule); DMs are a separate messaging surface (see Spec 02) |
 
 ## Model
 
@@ -82,3 +82,10 @@ A bulletin reaches its audience and nobody else — the e2e suite asserts the
 `apps/org/lib/__tests__/{queries-projection,questionnaire-queries}.test.ts`
 (audience resolution is shared with the questionnaire engine — see
 [`10-questionnaire-engine.md`](10-questionnaire-engine.md)).
+
+_[Spec 15](../specifications/15-team-audiences.md) (in review) adds a
+`teams` mode to the shared project audience, for camp announcements and
+camp meetings only: org bulletins and questionnaire activations refuse it at
+their input boundary (`AudienceSpecWithoutTeams` in
+`packages/types/src/audience.ts`), and `resolveAudience` reaches nobody for
+a team audience when its caller passes no team seats._

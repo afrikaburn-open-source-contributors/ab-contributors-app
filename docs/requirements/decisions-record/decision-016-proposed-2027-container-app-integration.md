@@ -10,6 +10,7 @@ related:
   - decision-004-accepted-first-demonstrable-slice-placement-and-container-management.md
   - decision-011-proposed-theme-camp-layout-tool-strategy.md
   - decision-012-proposed-map-erf-integration-strategy-readiness-gate.md
+  - decision-019-accepted-unified-login-with-afrikaburn-identity.md
   - ../meeting-minutes/2026-08-11-first-gis-meet.md
   - ../meeting-minutes/2026-09-09-second-gis-meet.md
   - ../meeting-minutes/2026-09-17-dev-alignment.md
@@ -24,7 +25,7 @@ tags:
 Date: 2026-09-19
 Owner: Beyers Nel
 Status: proposed
-Related: [Requirements](../requirements.md), [Decision 004](decision-004-accepted-first-demonstrable-slice-placement-and-container-management.md), [Decision 011](decision-011-proposed-theme-camp-layout-tool-strategy.md), [Decision 012](decision-012-proposed-map-erf-integration-strategy-readiness-gate.md), [2026-08-11 first GIS meeting](../meeting-minutes/2026-08-11-first-gis-meet.md), [2026-09-09 second GIS meeting](../meeting-minutes/2026-09-09-second-gis-meet.md), [2026-09-17 dev alignment](../meeting-minutes/2026-09-17-dev-alignment.md), [GIS research](https://github.com/afrikaburn-theme-camp-app/ab-tc-app/blob/main/docs/technical-spec/21-gis-spatial-data-research.md)
+Related: [Requirements](../requirements.md), [Decision 004](decision-004-accepted-first-demonstrable-slice-placement-and-container-management.md), [Decision 011](decision-011-proposed-theme-camp-layout-tool-strategy.md), [Decision 012](decision-012-proposed-map-erf-integration-strategy-readiness-gate.md), [Decision 019](decision-019-accepted-unified-login-with-afrikaburn-identity.md), [2026-08-11 first GIS meeting](../meeting-minutes/2026-08-11-first-gis-meet.md), [2026-09-09 second GIS meeting](../meeting-minutes/2026-09-09-second-gis-meet.md), [2026-09-17 dev alignment](../meeting-minutes/2026-09-17-dev-alignment.md), [GIS research](https://github.com/afrikaburn-theme-camp-app/ab-tc-app/blob/main/docs/technical-spec/21-gis-spatial-data-research.md)
 
 ## Context
 
@@ -107,3 +108,9 @@ Source: Theme Camp App WhatsApp group, 2026-10-07 (Finlay Kettlewell, Beyers Nel
 - Finlay asked whether Container work for this year should be treated as a separate project (no Container reference found in the Git docs he checked).
 - Beyers: the Container Project is **completely separate** from the Theme Camp App; last known hosting is **Base44** (exportable to a GitHub repo); Michael Hazell is the contact for that codebase. Treat Container as an **optional module** that plugs into the Theme Camp App, like other non-core camp features — not as in-monorepo product scope.
 - This matches the “standalone app / integration only” stance above. It adds the Base44 hosting note and the optional-module framing. The four gates are unchanged. Status stays **proposed**.
+
+## Update 2026-12-14 — Sign-in part of the integration (Decision 019)
+Source: [Decision 019](decision-019-accepted-unified-login-with-afrikaburn-identity.md) and `SEC-025`.
+
+- Decision 019 commits the Contributors App to one part of the Container App integration: offering Contributors App members a way to sign in to the Container App with their Contributors App identity (`SEC-025`), under that record's security conditions. Whether and how the Container App uses it is decided in its own repository.
+- This settles only the Contributors App's side of sign-in. Gate 4 (an IT-team auth / architecture alignment meeting) has not been held, and AfrikaBurn IT has not agreed to the AfrikaBurn login connection ([Decision 002](decision-002-proposed-architecture-integration-strategy-open-pending-org-feedback.md)). The four gates are unchanged, so building the Container App side of `SEC-025` is not in-cycle scope until they clear. Status stays **proposed**.

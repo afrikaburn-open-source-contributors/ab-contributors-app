@@ -3,14 +3,25 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import {
   buildCarryForwardPatch,
+  changedFields,
   completedSectionsFor,
+  completedSectionsWithLayout,
+  normalizeFireAnswer,
   deriveOnboardingProgress,
   filterPickerEligible,
   isSubmittable,
+  isValidCarryForwardSource,
+  pastSubmittedRegistrations,
   publicMemberName,
   resolveCampAction,
+  selectComparisonPrior,
+  shouldPinLayoutSnapshot,
   type CampAction,
+  type ComparisonBasis,
+  type FieldChange,
   type RegistrationSectionData,
+  campPlacementOf,
+  type CampPlacement,
 } from "@quagga/core";
 import type {
   MembershipRole,
@@ -18,7 +29,9 @@ import type {
   SectionReviewStatus,
   SupplierStanding,
 } from "@quagga/types";
+import { activeMembership } from "@quagga/db";
 import { db, schema, withTransaction, type Tx } from "./db";
+import { pinLayoutSnapshot, registrationHasLayout } from "./camp-layout-store";
 
 // Camp-side data access + mutations for the registration wizard. Server-only;
 // the state machine + completeness predicates live in @quagga/core so this
@@ -77,6 +90,7 @@ export async function getRegistrationCampContext(
         and(
           eq(schema.memberships.userId, viewerId),
           eq(schema.memberships.groupId, group.id),
+          activeMembership(),
         ),
       )
       .limit(1);
@@ -115,6 +129,32 @@ export async function getRegistration(
     )
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * The camp's placement for an edition — camp code and erf, read from the ONE
+ * place they live (epic #48, ERF-019: propagation means reading this, never
+ * copying it). Selects those two columns only. Null when there is nothing to
+ * show. Callers check `canViewCampPlacement` first: this is a read, not a gate.
+ */
+export async function getCampPlacement(
+  groupId: string,
+  editionId: string,
+): Promise<CampPlacement | null> {
+  const [row] = await db()
+    .select({
+      campCode: schema.registrations.campCode,
+      erf: schema.registrations.erf,
+    })
+    .from(schema.registrations)
+    .where(
+      and(
+        eq(schema.registrations.groupId, groupId),
+        eq(schema.registrations.editionId, editionId),
+      ),
+    )
+    .limit(1);
+  return campPlacementOf(row);
 }
 
 /** One camp-or-org reply threaded under a section review (design frame P0Tcl). */
@@ -252,6 +292,7 @@ async function resolveReplyAuthors(
           eq(schema.memberships.groupId, org.id),
           inArray(schema.memberships.userId, authorIds),
           inArray(schema.memberships.role, ["god", "org_staff"]),
+          activeMembership(),
         ),
       );
     for (const m of orgMembers) orgStaff.add(m.userId);
@@ -383,9 +424,15 @@ export interface RegistrationValues {
   s3GiftingFood: boolean | null;
   s4ExpectedPopulation: number | null;
   s4FirstArrivalDate: string | null;
-  s4WorkAccessPasses: number | null;
   s4AreaDimensions: string | null;
   s4LayoutUploadUrls: string[];
+  /** The safety gates (docs/specifications/17-registration-power-fire-gas-water.md). Null = not
+   * answered; a layout suggestion is never written here until the camp
+   * touches section 4. */
+  s4HasGenerator: boolean | null;
+  s4HasFire: boolean | null;
+  s4FireKinds: string[];
+  s4HasGasOrFuel: boolean | null;
   s5AmplifiedMusic: string | null;
   s5SoundPlan: string | null;
   s5PlacementFirstChoice: string | null;
@@ -404,9 +451,11 @@ export interface RegistrationValues {
 function toSectionData(
   campName: string,
   v: RegistrationValues,
+  hasLayout = false,
 ): RegistrationSectionData {
   return {
     campName,
+    hasLayout,
     campDescription: v.campDescription,
     s1ContactEmail: v.s1ContactEmail,
     s2LntPlan: v.s2LntPlan,
@@ -419,6 +468,10 @@ function toSectionData(
     s4ExpectedPopulation: v.s4ExpectedPopulation,
     s4FirstArrivalDate: v.s4FirstArrivalDate,
     s4AreaDimensions: v.s4AreaDimensions,
+    s4HasGenerator: v.s4HasGenerator,
+    s4HasFire: v.s4HasFire,
+    s4FireKinds: v.s4FireKinds,
+    s4HasGasOrFuel: v.s4HasGasOrFuel,
     s5AmplifiedMusic: v.s5AmplifiedMusic,
     s5SoundPlan: v.s5SoundPlan,
     s5PlacementFirstChoice: v.s5PlacementFirstChoice,
@@ -454,7 +507,16 @@ export async function saveRegistrationDraft(input: {
   }
 
   const v = input.values;
-  const completed = completedSectionsFor(toSectionData(input.group.name, v));
+  let completed = completedSectionsFor(toSectionData(input.group.name, v));
+  // A drawn layout makes the area dimensions optional (Spec 12).
+  // Asked only when it could change the answer.
+  if (
+    existing &&
+    !completed.includes("size_logistics") &&
+    (await registrationHasLayout(existing.id))
+  ) {
+    completed = completedSectionsFor(toSectionData(input.group.name, v, true));
+  }
 
   const columns = {
     s1ContactEmail: v.s1ContactEmail,
@@ -471,9 +533,18 @@ export async function saveRegistrationDraft(input: {
     s3GiftingFood: v.s3GiftingFood,
     s4ExpectedPopulation: v.s4ExpectedPopulation,
     s4FirstArrivalDate: v.s4FirstArrivalDate,
-    s4WorkAccessPasses: v.s4WorkAccessPasses,
+    // `s4_work_access_passes` is no longer written (docs/specifications/09-work-access-pass-requests.md §"The old
+    // registration-form field"): passes are asked on the Passes page once
+    // AfrikaBurn opens requests. Leaving it out of the upsert keeps a value an
+    // earlier edition's form wrote, which the org sees as "Asked at
+    // registration: N".
     s4AreaDimensions: v.s4AreaDimensions,
     s4LayoutUploadUrls: v.s4LayoutUploadUrls,
+    s4HasGenerator: v.s4HasGenerator,
+    s4HasFire: v.s4HasFire,
+    // Answering G2 = No clears the kinds (spec §"Questionnaire vs columns").
+    s4FireKinds: normalizeFireAnswer(v.s4HasFire, v.s4FireKinds),
+    s4HasGasOrFuel: v.s4HasGasOrFuel,
     s5AmplifiedMusic: v.s5AmplifiedMusic,
     s5SoundPlan: v.s5SoundPlan,
     s5PlacementFirstChoice: v.s5PlacementFirstChoice,
@@ -588,6 +659,8 @@ export async function applyCampAction(input: {
   groupId: string;
   editionId: string;
   action: CampAction;
+  /** Who acted — recorded on a pinned layout snapshot and its audit row. */
+  actorUserId?: string | null;
 }): Promise<TransitionResult> {
   const existing = await getRegistration(input.groupId, input.editionId);
   if (!existing) {
@@ -623,30 +696,76 @@ export async function applyCampAction(input: {
   // check and the write were not the same instant. Guarding on the exact status
   // makes the losing writer update zero rows, and zero rows is reported back
   // rather than silently accepted as a success.
-  const updated = await db()
-    .update(schema.registrations)
-    .set({
-      status: target,
-      updatedAt: new Date(),
-      // THE REVIEWER'S WORDS BELONG TO THE STATE THEY WERE SAID ABOUT.
-      // `decision_reason` holds the reason for the CURRENT state, and a camp
-      // moving itself out of `changes_requested` has acted on that feedback —
-      // carrying it into `submitted` left "From the reviewer: your LNT section
-      // needs more detail" sitting under "Submitted — awaiting review", which
-      // reads as though AfrikaBurn is still asking. Same for a withdrawal.
-      // The org's own decide path already clears it on any transition that
-      // carries no reason; this is the camp-side half of the same invariant
-      // (migration 0027 corrected the rows 0025's backfill wrote).
-      decisionReason: null,
-      ...(target === "submitted" ? { submittedAt: new Date() } : {}),
-    })
-    .where(
-      and(
-        eq(schema.registrations.id, existing.id),
-        eq(schema.registrations.status, existing.status),
-      ),
-    )
-    .returning({ id: schema.registrations.id });
+  //
+  // A SUBMIT PINS THE LAYOUT (docs/specifications/12-camp-layout-editor.md). The pin
+  // is written in the same transaction as the status change, stamped with
+  // the same `submitted_at`, so AfrikaBurn can never see a submission without
+  // the plan the camp sent with it, or a plan from a submission that lost
+  // this compare-and-set.
+  const pin = shouldPinLayoutSnapshot(input.action);
+  const now = new Date();
+  const values = {
+    status: target,
+    updatedAt: now,
+    // THE REVIEWER'S WORDS BELONG TO THE STATE THEY WERE SAID ABOUT.
+    // `decision_reason` holds the reason for the CURRENT state, and a camp
+    // moving itself out of `changes_requested` has acted on that feedback —
+    // carrying it into `submitted` left "From the reviewer: your LNT section
+    // needs more detail" sitting under "Submitted — awaiting review", which
+    // reads as though AfrikaBurn is still asking. Same for a withdrawal.
+    // The org's own decide path already clears it on any transition that
+    // carries no reason; this is the camp-side half of the same invariant
+    // (migration 0027 corrected the rows 0025's backfill wrote).
+    decisionReason: null,
+    ...(target === "submitted" ? { submittedAt: now } : {}),
+  };
+  const sameStatus = and(
+    eq(schema.registrations.id, existing.id),
+    eq(schema.registrations.status, existing.status),
+  );
+  const updated = pin
+    ? await withTransaction(async (tx) => {
+        const rows = await tx
+          .update(schema.registrations)
+          .set(values)
+          .where(sameStatus)
+          .returning({ id: schema.registrations.id });
+        if (rows.length > 0) {
+          const pinned = await pinLayoutSnapshot(tx, {
+            registrationId: existing.id,
+            submittedAt: now,
+            actorUserId: input.actorUserId ?? null,
+          });
+          // `completed_sections` is written by the wizard's autosave, so a
+          // layout drawn after the last save left section 4 stored as
+          // incomplete although the layout answers its dimensions
+          // (Spec 12). The submitted record must say what was sent.
+          const refreshed =
+            pinned === null
+              ? null
+              : completedSectionsWithLayout(existing.completedSections, {
+                  s4ExpectedPopulation: existing.s4ExpectedPopulation,
+                  s4FirstArrivalDate: existing.s4FirstArrivalDate,
+                  s4AreaDimensions: existing.s4AreaDimensions,
+                  s4HasGenerator: existing.s4HasGenerator,
+                  s4HasFire: existing.s4HasFire,
+                  s4FireKinds: existing.s4FireKinds,
+                  s4HasGasOrFuel: existing.s4HasGasOrFuel,
+                });
+          if (refreshed) {
+            await tx
+              .update(schema.registrations)
+              .set({ completedSections: refreshed })
+              .where(eq(schema.registrations.id, existing.id));
+          }
+        }
+        return rows;
+      })
+    : await db()
+        .update(schema.registrations)
+        .set(values)
+        .where(sameStatus)
+        .returning({ id: schema.registrations.id });
   if (updated.length === 0) {
     return {
       ok: false,
@@ -711,9 +830,188 @@ export async function findCarryForwardSource(
   return row ?? null;
 }
 
+/** A prior edition's registration row, with the edition it belongs to. */
+export interface PriorRegistration extends CarryForwardSource {
+  groupId: string;
+  submittedAt: Date | null;
+  row: RegistrationRow;
+}
+
+/**
+ * Every registration this camp filed BEFORE the given edition, newest first,
+ * whole rows included. A camp has one row per edition, so this is a handful of
+ * rows at most — cheaper than a second round trip for whichever one a caller
+ * then needs.
+ *
+ * NOT AN AUTHZ BOUNDARY. Callers gate on `canViewCampRegistration` before they
+ * ask; this only reads.
+ */
+export async function listPriorRegistrations(
+  groupId: string,
+  currentEditionYear: number,
+): Promise<PriorRegistration[]> {
+  const rows = await db()
+    .select({
+      row: schema.registrations,
+      editionYear: schema.editions.year,
+      editionName: schema.editions.name,
+    })
+    .from(schema.registrations)
+    .innerJoin(
+      schema.editions,
+      eq(schema.editions.id, schema.registrations.editionId),
+    )
+    .where(
+      and(
+        eq(schema.registrations.groupId, groupId),
+        lt(schema.editions.year, currentEditionYear),
+      ),
+    )
+    .orderBy(desc(schema.editions.year));
+  return rows.map(toPrior);
+}
+
+function toPrior(r: {
+  row: RegistrationRow;
+  editionYear: number;
+  editionName: string;
+}): PriorRegistration {
+  return {
+    registrationId: r.row.id,
+    groupId: r.row.groupId,
+    editionId: r.row.editionId,
+    editionYear: r.editionYear,
+    editionName: r.editionName,
+    status: r.row.status,
+    submittedAt: r.row.submittedAt,
+    row: r.row,
+  };
+}
+
+/** Strip the row off, for anything handed to a client component. */
+export function toCarryForwardSource(p: PriorRegistration): CarryForwardSource {
+  return {
+    registrationId: p.registrationId,
+    editionId: p.editionId,
+    editionYear: p.editionYear,
+    editionName: p.editionName,
+    status: p.status,
+  };
+}
+
+/**
+ * The camp's "Past registrations" (PREVYR-001, -011): every earlier edition it
+ * SUBMITTED, newest first. Which rows qualify is @quagga/core's
+ * `pastSubmittedRegistrations`.
+ */
+export async function listPastRegistrations(
+  groupId: string,
+  currentEditionYear: number,
+): Promise<PriorRegistration[]> {
+  const priors = await listPriorRegistrations(groupId, currentEditionYear);
+  return pastSubmittedRegistrations(priors, {
+    groupId,
+    editionYear: currentEditionYear,
+  });
+}
+
+/**
+ * One past registration by edition year, or null when this camp did not submit
+ * one that year. The year arrives from the URL; the core filter is what makes
+ * "this camp, an earlier edition, actually submitted" true of whatever comes
+ * back — an arbitrary year simply finds nothing.
+ */
+export async function getPastRegistration(
+  groupId: string,
+  currentEditionYear: number,
+  editionYear: number,
+): Promise<PriorRegistration | null> {
+  const past = await listPastRegistrations(groupId, currentEditionYear);
+  return past.find((p) => p.editionYear === editionYear) ?? null;
+}
+
+export interface RegistrationComparison {
+  priorYear: number;
+  basis: ComparisonBasis;
+  /** False for a carried-forward source that was never submitted — it has no
+   * page under "Past registrations" to link to. */
+  priorSubmitted: boolean;
+  changes: FieldChange[];
+}
+
+/**
+ * "What changed since last year" for the camp's own draft (PREVYR-010) — the
+ * same diff the reviewer reads (@quagga/core `changedFields`), against the same
+ * prior (`selectComparisonPrior`), so the camp sees before submitting exactly
+ * what AfrikaBurn will see after.
+ */
+export async function getRegistrationComparison(input: {
+  groupId: string;
+  editionYear: number;
+  current: RegistrationRow | null;
+}): Promise<RegistrationComparison | null> {
+  const priors = await listPriorRegistrations(input.groupId, input.editionYear);
+  const picked = selectComparisonPrior({
+    current: {
+      groupId: input.groupId,
+      editionYear: input.editionYear,
+      carriedForwardFromId: input.current?.carriedForwardFromId ?? null,
+    },
+    candidates: priors,
+  });
+  if (!picked) return null;
+  return {
+    priorYear: picked.prior.editionYear,
+    basis: picked.basis,
+    priorSubmitted: picked.prior.submittedAt !== null,
+    // A camp that has not started this year's draft has, so far, cleared
+    // everything — which is true, and is what the diff will say.
+    changes: changedFields(picked.prior.row, input.current ?? {}),
+  };
+}
+
 export type CarryForwardResult =
   | { ok: true; filled: number; source: CarryForwardSource }
   | { ok: false; error: string };
+
+/** The latest prior registration and its row — part one's default source. */
+async function loadLatestSource(
+  groupId: string,
+  editionYear: number,
+): Promise<{ source: CarryForwardSource; prior: RegistrationRow } | null> {
+  const source = await findCarryForwardSource(groupId, editionYear);
+  if (!source) return null;
+  const [prior] = await db()
+    .select()
+    .from(schema.registrations)
+    .where(eq(schema.registrations.id, source.registrationId))
+    .limit(1);
+  return prior ? { source, prior } : null;
+}
+
+/** A chosen prior registration by id, with its edition — NOT yet validated. */
+async function loadChosenSource(
+  registrationId: string,
+): Promise<{ source: CarryForwardSource; prior: RegistrationRow } | null> {
+  const [found] = await db()
+    .select({
+      row: schema.registrations,
+      editionYear: schema.editions.year,
+      editionName: schema.editions.name,
+    })
+    .from(schema.registrations)
+    .innerJoin(
+      schema.editions,
+      eq(schema.editions.id, schema.registrations.editionId),
+    )
+    .where(eq(schema.registrations.id, registrationId))
+    .limit(1);
+  if (!found) return null;
+  return {
+    source: toCarryForwardSource(toPrior(found)),
+    prior: found.row,
+  };
+}
 
 /** Null, undefined, blank string or empty array — "the camp has not answered". */
 function unanswered(value: unknown): boolean {
@@ -724,7 +1022,8 @@ function unanswered(value: unknown): boolean {
 }
 
 /**
- * Seed this edition's draft from the camp's most recent prior registration.
+ * Seed this edition's draft from a prior registration — the most recent by
+ * default, or the one the camp chose (PREVYR-014).
  *
  * ONLY EMPTY FIELDS ARE FILLED. A camp that has already typed this year's
  * participation plan and then clicks "bring last year's answers across" must not
@@ -739,22 +1038,38 @@ export async function carryForwardRegistration(input: {
   group: { id: string; name: string };
   editionId: string;
   editionYear: number;
+  /**
+   * The prior registration the camp CHOSE (PREVYR-014). Omitted means "the most
+   * recent one", which is what the offer defaults to. Client-supplied, so it is
+   * validated below — same camp, strictly earlier edition — never trusted.
+   */
+  sourceRegistrationId?: string;
 }): Promise<CarryForwardResult> {
-  const source = await findCarryForwardSource(input.group.id, input.editionYear);
-  if (!source) {
+  const resolved = input.sourceRegistrationId
+    ? await loadChosenSource(input.sourceRegistrationId)
+    : await loadLatestSource(input.group.id, input.editionYear);
+  if (!resolved) {
     return {
       ok: false,
       error: "We can't find an earlier registration for this camp.",
     };
   }
+  const { source, prior } = resolved;
 
-  const [prior] = await db()
-    .select()
-    .from(schema.registrations)
-    .where(eq(schema.registrations.id, source.registrationId))
-    .limit(1);
-  if (!prior) {
-    return { ok: false, error: "That earlier registration no longer exists." };
+  // THE CHOSEN ID IS AN ASSERTION. Checked against the row the DB actually
+  // holds, not against anything the client said about it: another camp's id,
+  // or this edition's own row, is refused with the same words as a missing one
+  // so the response does not confirm that a foreign id exists.
+  if (
+    !isValidCarryForwardSource(
+      { groupId: prior.groupId, editionYear: source.editionYear },
+      { groupId: input.group.id, editionYear: input.editionYear },
+    )
+  ) {
+    return {
+      ok: false,
+      error: "We can't find an earlier registration for this camp.",
+    };
   }
 
   // ONE TRANSACTION, AND THE READ THAT DECIDES THE PATCH IS INSIDE IT.

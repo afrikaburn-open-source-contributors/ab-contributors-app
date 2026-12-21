@@ -24,6 +24,10 @@ import {
   RadioChoiceGroup,
   YesNoField,
 } from "@/components/registration/field-kit";
+import {
+  SafetyDocumentsField,
+  type SafetyDocumentValue,
+} from "@/components/registration/safety-documents-field";
 import type { VehicleRegistrationActionResult } from "@/app/(app)/vehicles/new/shared";
 import {
   EBIKE_NOTE,
@@ -52,6 +56,8 @@ export interface VehicleFormInitialValues {
   flameEffects: boolean | null;
   nightDriving: boolean | null;
   acks: VehicleAckKey[];
+  /** This edition's safety documents (lead/admin-only prefill). */
+  safetyDocuments: SafetyDocumentValue[];
 }
 
 export interface VehicleRegistrationFormProps {
@@ -64,6 +70,10 @@ export interface VehicleRegistrationFormProps {
   nameLocked?: boolean;
   /** Submit-button label ("Submit to DMV" on create, "Resubmit…" on edit). */
   submitLabel?: string;
+  /** The edition's last day — safety documents must be in force on it. */
+  editionEndDate: string;
+  /** Today (`YYYY-MM-DD`) from the server, so validity renders identically. */
+  today: string;
 }
 
 /**
@@ -269,6 +279,8 @@ export function VehicleRegistrationForm({
   initialValues,
   nameLocked = false,
   submitLabel = "Submit to DMV",
+  editionEndDate,
+  today,
 }: VehicleRegistrationFormProps) {
   const router = useRouter();
   const [name, setName] = React.useState(initialValues?.name ?? "");
@@ -291,6 +303,9 @@ export function VehicleRegistrationForm({
   const [acks, setAcks] = React.useState<VehicleAckKey[]>(
     initialValues?.acks ?? [],
   );
+  const [safetyDocuments, setSafetyDocuments] = React.useState<
+    SafetyDocumentValue[]
+  >(initialValues?.safetyDocuments ?? []);
   const [warnings, setWarnings] = React.useState<string[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [isPending, startTransition] = React.useTransition();
@@ -315,6 +330,7 @@ export function VehicleRegistrationForm({
         flameEffects,
         nightDriving,
         acks,
+        safetyDocuments,
         submit: shouldSubmit,
         confirmWarnings: awaitingConfirm,
       });
@@ -453,9 +469,25 @@ export function VehicleRegistrationForm({
         <Callout>{EBIKE_NOTE}</Callout>
       </Section>
 
-      {/* 6 — Acknowledgements */}
+      {/* 6 — Safety (CREATIVE-017; WAPs moved to the Passes page, feature-source epic #53) */}
       <Section
         index={6}
+        title="Safety"
+        description="The safety paperwork that backs this vehicle. Work Access Passes for your build crew are asked for on the project's Passes page once AfrikaBurn opens requests."
+      >
+        <SafetyDocumentsField
+          idPrefix="mv"
+          value={safetyDocuments}
+          onChange={setSafetyDocuments}
+          blobConfigured={blobConfigured}
+          editionEndDate={editionEndDate}
+          today={today}
+        />
+      </Section>
+
+      {/* 7 — Acknowledgements */}
+      <Section
+        index={7}
         title="Acknowledgements"
         description="On-site licensing happens at the event — sign these before you cruise."
       >

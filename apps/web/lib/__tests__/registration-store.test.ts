@@ -16,6 +16,10 @@ const {
   saveRegistrationDraft,
   applyCampAction,
   carryForwardRegistration,
+  listPastRegistrations,
+  getPastRegistration,
+  getRegistrationComparison,
+  getCampPlacement,
 } = await import("../registration-store");
 
 const GROUP = "11111111-1111-4111-8111-111111111111";
@@ -67,9 +71,12 @@ function values(overrides: Record<string, unknown> = {}) {
     s3GiftingFood: null,
     s4ExpectedPopulation: null,
     s4FirstArrivalDate: null,
-    s4WorkAccessPasses: null,
     s4AreaDimensions: null,
     s4LayoutUploadUrls: [],
+    s4HasGenerator: null,
+    s4HasFire: null,
+    s4FireKinds: [],
+    s4HasGasOrFuel: null,
     s5AmplifiedMusic: null,
     s5SoundPlan: null,
     s5PlacementFirstChoice: null,
@@ -234,6 +241,120 @@ describe("applyCampAction — the decision_reason invariant", () => {
   });
 });
 
+describe("applyCampAction — a submit pins the camp layout", () => {
+  const LAYOUT = "1a1a1a1a-0000-4000-8000-000000000001";
+
+  it("pins in the SAME transaction, stamped with the same submitted_at", async () => {
+    // AfrikaBurn must never see a submission without the plan sent with it,
+    // nor a plan from a submission that lost the compare-and-set.
+    dbMock.queue(
+      [registration()],
+      /* the compare-and-set … returning */ [{ id: REGISTRATION }],
+      /* the layout, FOR SHARE */ [{ id: LAYOUT, version: 7, document: {} }],
+    );
+    expect(
+      await applyCampAction({
+        groupId: GROUP,
+        editionId: EDITION,
+        action: "submit",
+        actorUserId: VIEWER,
+      }),
+    ).toMatchObject({ ok: true, status: "submitted" });
+
+    expect(dbMock.transactions).toBe(1);
+    const set = dbMock.onlyQuery("update").arg("set") as { submittedAt: Date };
+    expect(dbMock.onlyQuery("update").tx).toBe(true);
+    const snapshot = dbMock.writesTo(schema.campLayoutSnapshots)[0]!;
+    expect(snapshot.tx).toBe(true);
+    expect(snapshot.arg("values")).toMatchObject({
+      registrationId: REGISTRATION,
+      version: 7,
+      registrationSubmittedAt: set.submittedAt,
+      pinnedByUserId: VIEWER,
+    });
+  });
+
+  it("a layout drawn since the last autosave completes section 4 on the submitted record", async () => {
+    dbMock.queue(
+      [
+        registration({
+          s4ExpectedPopulation: 45,
+          s4FirstArrivalDate: "2027-04-24",
+          s4AreaDimensions: null,
+          s4HasGenerator: false,
+          s4HasFire: false,
+          s4FireKinds: [],
+          s4HasGasOrFuel: false,
+        }),
+      ],
+      [{ id: REGISTRATION }],
+      [{ id: LAYOUT, version: 7, document: {} }],
+    );
+    await applyCampAction({
+      groupId: GROUP,
+      editionId: EDITION,
+      action: "submit",
+    });
+    const refresh = dbMock
+      .writesTo(schema.registrations)
+      .filter((q) => q.kind === "update")[1]!;
+    expect(refresh.tx).toBe(true);
+    expect(refresh.arg("set")).toEqual({
+      completedSections: [
+        "identity",
+        "lnt",
+        "participation",
+        "size_logistics",
+        "suppliers_commerce",
+      ],
+    });
+  });
+
+  it("a resubmit pins again — append-only", async () => {
+    dbMock.queue(
+      [registration({ status: "changes_requested" })],
+      [{ id: REGISTRATION }],
+      [{ id: LAYOUT, version: 9, document: {} }],
+    );
+    await applyCampAction({
+      groupId: GROUP,
+      editionId: EDITION,
+      action: "resubmit",
+    });
+    expect(dbMock.writesTo(schema.campLayoutSnapshots)).toHaveLength(1);
+    expect(dbMock.writesTo(schema.campLayoutSnapshots)[0]!.kind).toBe("insert");
+  });
+
+  it("pins nothing when the compare-and-set loses", async () => {
+    dbMock.queue([registration()], /* nothing matched */ []);
+    expect(
+      (
+        await applyCampAction({
+          groupId: GROUP,
+          editionId: EDITION,
+          action: "submit",
+        })
+      ).ok,
+    ).toBe(false);
+    expect(dbMock.writesTo(schema.campLayoutSnapshots)).toHaveLength(0);
+    expect(dbMock.queriesTouching(schema.campLayouts)).toHaveLength(0);
+  });
+
+  it("never pins on a withdrawal", async () => {
+    dbMock.queue(
+      [registration({ status: "submitted" })],
+      [{ id: REGISTRATION }],
+    );
+    await applyCampAction({
+      groupId: GROUP,
+      editionId: EDITION,
+      action: "withdraw",
+    });
+    expect(dbMock.transactions).toBe(0);
+    expect(dbMock.queriesTouching(schema.campLayouts)).toHaveLength(0);
+  });
+});
+
 describe("saveRegistrationDraft", () => {
   it("REFUSES to write once the status is no longer editable", async () => {
     dbMock.queue([registration({ status: "under_review" })]);
@@ -276,6 +397,33 @@ describe("saveRegistrationDraft", () => {
     expect(dbMock.writesTo(schema.registrations)[0]!.tx).toBe(true);
   });
 
+  it("never writes the old Work Access Pass count, on insert or update (feature-source epic #53)", async () => {
+    // Passes are asked on the Passes page once AfrikaBurn opens requests
+    // (docs/specifications/09-work-access-pass-requests.md). A stale tab still posting the old field must not
+    // write it — and an UPDATE must not null out a value an earlier form
+    // wrote, which the org shows as "Asked at registration: N".
+    dbMock.queue([], [], [{ id: REGISTRATION }], []);
+    await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values({ s4WorkAccessPasses: 7 }),
+    });
+    expect(
+      dbMock.writesTo(schema.registrations)[0]!.arg("values"),
+    ).not.toHaveProperty("s4WorkAccessPasses");
+
+    dbMock.reset();
+    dbMock.queue([registration()], /* no layout drawn */ [], [], [], []);
+    await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values({ s4WorkAccessPasses: 7 }),
+    });
+    expect(
+      dbMock.writesTo(schema.registrations)[0]!.arg("set"),
+    ).not.toHaveProperty("s4WorkAccessPasses");
+  });
+
   it("recomputes completedSections server-side rather than trusting the client", async () => {
     dbMock.queue([], [], [{ id: REGISTRATION }], []);
 
@@ -295,6 +443,120 @@ describe("saveRegistrationDraft", () => {
     expect(written.completedSections).toEqual(result.completedSections);
   });
 
+  it("a drawn layout makes the area dimensions optional (Spec 12)", async () => {
+    const s4 = {
+      s4ExpectedPopulation: 45,
+      s4FirstArrivalDate: "2027-04-24",
+      s4HasGenerator: false,
+      s4HasFire: false,
+      s4HasGasOrFuel: false,
+    };
+    // No layout: blank dimensions leave section 4 incomplete.
+    dbMock.queue([registration()], /* no layout */ [], [], [], []);
+    const without = await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values(s4),
+    });
+    if (!without.ok) throw new Error("expected a successful save");
+    expect(without.completedSections).not.toContain("size_logistics");
+    expect(dbMock.queriesTouching(schema.campLayouts)).toHaveLength(1);
+
+    // A layout drawn: the same answers complete it, and the free-text column
+    // is never written for the camp.
+    dbMock.reset();
+    dbMock.queue([registration()], [{ id: "layout-1" }], [], [], []);
+    const withLayout = await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values(s4),
+    });
+    if (!withLayout.ok) throw new Error("expected a successful save");
+    expect(withLayout.completedSections).toContain("size_logistics");
+    const set = dbMock.writesTo(schema.registrations)[0]!.arg("set") as {
+      completedSections: string[];
+      s4AreaDimensions: string | null;
+    };
+    expect(set.completedSections).toContain("size_logistics");
+    expect(set.s4AreaDimensions).toBeNull();
+  });
+
+  it("section 4 needs the three safety gates (Spec 17)", async () => {
+    const s4 = {
+      s4ExpectedPopulation: 45,
+      s4FirstArrivalDate: "2027-04-24",
+      s4AreaDimensions: "30m x 25m",
+    };
+    // Everything but the gates: in progress.
+    dbMock.queue([registration()], /* no layout */ [], [], [], []);
+    const without = await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values(s4),
+    });
+    if (!without.ok) throw new Error("expected a successful save");
+    expect(without.completedSections).not.toContain("size_logistics");
+
+    // Fire yes with no kind: still in progress.
+    dbMock.reset();
+    dbMock.queue([registration()], [], [], [], []);
+    const noKinds = await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values({
+        ...s4,
+        s4HasGenerator: true,
+        s4HasFire: true,
+        s4FireKinds: [],
+        s4HasGasOrFuel: true,
+      }),
+    });
+    if (!noKinds.ok) throw new Error("expected a successful save");
+    expect(noKinds.completedSections).not.toContain("size_logistics");
+
+    // All three answered, a kind ticked: complete, and the columns written.
+    dbMock.reset();
+    dbMock.queue([registration()], [], [], []);
+    const done = await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values({
+        ...s4,
+        s4HasGenerator: true,
+        s4HasFire: true,
+        s4FireKinds: ["braai_brazier"],
+        s4HasGasOrFuel: false,
+      }),
+    });
+    if (!done.ok) throw new Error("expected a successful save");
+    expect(done.completedSections).toContain("size_logistics");
+    const set = dbMock.writesTo(schema.registrations)[0]!.arg("set") as Record<
+      string,
+      unknown
+    >;
+    expect(set).toMatchObject({
+      s4HasGenerator: true,
+      s4HasFire: true,
+      s4FireKinds: ["braai_brazier"],
+      s4HasGasOrFuel: false,
+    });
+  });
+
+  it("answering fire No clears the kinds it had", async () => {
+    dbMock.queue([registration()], [], [], [], []);
+    await saveRegistrationDraft({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      values: values({ s4HasFire: false, s4FireKinds: ["fire_pit"] }),
+    });
+    const set = dbMock.writesTo(schema.registrations)[0]!.arg("set") as Record<
+      string,
+      unknown
+    >;
+    expect(set.s4HasFire).toBe(false);
+    expect(set.s4FireKinds).toEqual([]);
+  });
+
   it("throws rather than half-saving when the insert returns no row", async () => {
     dbMock.queue([], [], /* returning nothing */ []);
 
@@ -312,6 +574,7 @@ describe("saveRegistrationDraft", () => {
     // camp admin could POST the id directly.
     dbMock.queue(
       [registration()],
+      /* no layout drawn */ [],
       /* the group description write */ [],
       /* the registration update */ [],
       /* the declarations delete */ [],
@@ -340,6 +603,7 @@ describe("saveRegistrationDraft", () => {
   it("issues no declaration insert when every posted supplier is ineligible", async () => {
     dbMock.queue(
       [registration()],
+      /* no layout drawn */ [],
       [],
       [],
       [],
@@ -357,6 +621,37 @@ describe("saveRegistrationDraft", () => {
         .writesTo(schema.supplierDeclarations)
         .filter((q) => q.kind === "insert"),
     ).toHaveLength(0);
+  });
+});
+
+describe("getCampPlacement (epic #48)", () => {
+  it("reads ONLY the camp code and erf — nothing else of the registration", async () => {
+    dbMock.queue([{ campCode: "MAH", erf: "K12" }]);
+    expect(await getCampPlacement(GROUP, EDITION)).toEqual({
+      campCode: "MAH",
+      erf: "K12",
+      placementAllocated: true,
+    });
+    const select = dbMock.onlyQuery("select");
+    expect(Object.keys(select.arg("select") as object).sort()).toEqual([
+      "campCode",
+      "erf",
+    ]);
+    expect(select.arg("from")).toBe(schema.registrations);
+  });
+
+  it("is null before a registration exists, and when nothing is assigned", async () => {
+    dbMock.queue([]);
+    expect(await getCampPlacement(GROUP, EDITION)).toBeNull();
+    dbMock.queue([{ campCode: null, erf: null }]);
+    expect(await getCampPlacement(GROUP, EDITION)).toBeNull();
+  });
+
+  it("a camp code without an erf is not an allocated placement", async () => {
+    dbMock.queue([{ campCode: "MAH", erf: null }]);
+    expect((await getCampPlacement(GROUP, EDITION))?.placementAllocated).toBe(
+      false,
+    );
   });
 });
 
@@ -548,6 +843,8 @@ describe("carryForwardRegistration — previous-year duplication", () => {
   function prior(overrides: Record<string, unknown> = {}) {
     return {
       id: PRIOR_REGISTRATION,
+      groupId: GROUP,
+      editionId: PRIOR_EDITION,
       s2LntPlan: "Sweep the grid daily.",
       s3ParticipationPlan: "Tea at dawn.",
       s4ExpectedPopulation: 42,
@@ -655,10 +952,10 @@ describe("carryForwardRegistration — previous-year duplication", () => {
       editionYear: 2027,
     });
 
-    const written = dbMock
-      .queriesOfKind("update")
-      .at(-1)
-      ?.arg("set") as Record<string, unknown>;
+    const written = dbMock.queriesOfKind("update").at(-1)?.arg("set") as Record<
+      string,
+      unknown
+    >;
     expect(written.completedSections).toEqual([]);
   });
 
@@ -683,10 +980,10 @@ describe("carryForwardRegistration — previous-year duplication", () => {
     });
 
     expect(result.ok).toBe(true);
-    const written = dbMock
-      .queriesOfKind("update")
-      .at(-1)
-      ?.arg("set") as Record<string, unknown>;
+    const written = dbMock.queriesOfKind("update").at(-1)?.arg("set") as Record<
+      string,
+      unknown
+    >;
 
     // The blank one is filled…
     expect(written.s2LntPlan).toBe("Sweep the grid daily.");
@@ -806,5 +1103,217 @@ describe("carryForwardRegistration — previous-year duplication", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatch(/nothing to bring across/);
+  });
+});
+
+describe("carryForwardRegistration — a CHOSEN source (PREVYR-014)", () => {
+  const OLDER_REGISTRATION = "88888888-8888-4888-8888-888888888888";
+  const OLDER_EDITION = "cccccccc-0000-4000-8000-000000000000";
+  const OTHER_CAMP = "22222222-2222-4222-8222-222222222222";
+
+  /** What `loadChosenSource`'s joined select returns. */
+  function chosen(overrides: Record<string, unknown> = {}, editionYear = 2024) {
+    return {
+      row: {
+        id: OLDER_REGISTRATION,
+        groupId: GROUP,
+        editionId: OLDER_EDITION,
+        status: "approved",
+        submittedAt: new Date("2024-01-10"),
+        completedSections: SUBMITTABLE_SECTIONS,
+        s2LntPlan: "The 2024 LNT plan.",
+        s3ParticipationPlan: "The 2024 participation plan.",
+        ...overrides,
+      },
+      editionYear,
+      editionName: `AfrikaBurn ${editionYear}`,
+    };
+  }
+
+  it("seeds from the older edition the camp picked, not the latest", async () => {
+    dbMock.queue([chosen()], [], [{ id: REGISTRATION }]);
+
+    const result = await carryForwardRegistration({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      editionYear: 2027,
+      sourceRegistrationId: OLDER_REGISTRATION,
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.editionYear).toBe(2024);
+    const written = dbMock
+      .queriesOfKind("insert")
+      .at(-1)
+      ?.arg("values") as Record<string, unknown>;
+    expect(written.s2LntPlan).toBe("The 2024 LNT plan.");
+    expect(written.carriedForwardFromId).toBe(OLDER_REGISTRATION);
+  });
+
+  it("marks NO section complete, even from an approved, fully complete source", async () => {
+    // THE ROLLOVER RULE, on the new path. The source was approved with every
+    // Form 1 section complete; none of that completeness may travel.
+    dbMock.queue(
+      [chosen()],
+      [registration({ s2LntPlan: null, s3ParticipationPlan: null })],
+      [{ id: REGISTRATION }],
+    );
+
+    await carryForwardRegistration({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      editionYear: 2027,
+      sourceRegistrationId: OLDER_REGISTRATION,
+    });
+
+    const written = dbMock.queriesOfKind("update").at(-1)?.arg("set") as Record<
+      string,
+      unknown
+    >;
+    expect(written.completedSections).toEqual([]);
+    expect(written).not.toHaveProperty("status");
+  });
+
+  it("refuses another camp's registration id, and writes nothing", async () => {
+    dbMock.queue([chosen({ groupId: OTHER_CAMP })]);
+
+    const result = await carryForwardRegistration({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      editionYear: 2027,
+      sourceRegistrationId: OLDER_REGISTRATION,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/earlier registration/);
+    expect(dbMock.queriesOfKind("insert")).toHaveLength(0);
+    expect(dbMock.queriesOfKind("update")).toHaveLength(0);
+  });
+
+  it("refuses this edition's own row and a later one", async () => {
+    for (const year of [2027, 2028]) {
+      dbMock.reset();
+      dbMock.queue([chosen({}, year)]);
+      const result = await carryForwardRegistration({
+        group: { id: GROUP, name: "Mad Hatters" },
+        editionId: EDITION,
+        editionYear: 2027,
+        sourceRegistrationId: OLDER_REGISTRATION,
+      });
+      expect(result.ok, `year ${year}`).toBe(false);
+      expect(dbMock.queriesOfKind("insert")).toHaveLength(0);
+      expect(dbMock.queriesOfKind("update")).toHaveLength(0);
+    }
+  });
+
+  it("refuses an id that matches nothing", async () => {
+    dbMock.queue([]);
+    const result = await carryForwardRegistration({
+      group: { id: GROUP, name: "Mad Hatters" },
+      editionId: EDITION,
+      editionYear: 2027,
+      sourceRegistrationId: OLDER_REGISTRATION,
+    });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("past registrations + the camp-side comparison", () => {
+  /** A joined prior row as `listPriorRegistrations` selects it. */
+  function priorRow(year: number, overrides: Record<string, unknown> = {}) {
+    return {
+      row: {
+        id: `reg-${year}`,
+        groupId: GROUP,
+        editionId: `edition-${year}`,
+        status: "approved",
+        submittedAt: new Date(`${year}-01-10`),
+        carriedForwardFromId: null,
+        s2LntPlan: `LNT ${year}`,
+        ...overrides,
+      },
+      editionYear: year,
+      editionName: `AfrikaBurn ${year}`,
+    };
+  }
+
+  it("lists only submitted earlier editions, newest first", async () => {
+    dbMock.queue([
+      priorRow(2026, { submittedAt: null, status: "draft" }),
+      priorRow(2025, { status: "withdrawn" }),
+      priorRow(2024),
+    ]);
+    const past = await listPastRegistrations(GROUP, 2027);
+    expect(past.map((p) => p.editionYear)).toEqual([2025, 2024]);
+  });
+
+  it("finds a past registration by year, and nothing for an unsubmitted one", async () => {
+    dbMock.queue([priorRow(2026, { submittedAt: null })]);
+    expect(await getPastRegistration(GROUP, 2027, 2026)).toBeNull();
+
+    dbMock.queue([priorRow(2025)]);
+    const found = await getPastRegistration(GROUP, 2027, 2025);
+    expect(found?.registrationId).toBe("reg-2025");
+  });
+
+  it("compares a draft that was NOT carried forward against the previous submitted edition", async () => {
+    dbMock.queue([priorRow(2026)]);
+    const comparison = await getRegistrationComparison({
+      groupId: GROUP,
+      editionYear: 2027,
+      current: registration({
+        carriedForwardFromId: null,
+        s2LntPlan: "LNT 2027",
+      }) as never,
+    });
+    expect(comparison?.basis).toBe("previous_edition");
+    expect(comparison?.priorYear).toBe(2026);
+    expect(comparison?.changes.map((c) => c.field)).toEqual(["s2LntPlan"]);
+  });
+
+  it("does not compare against a submitted row later sent back and edited", async () => {
+    // submitted_at is never cleared and the wizard autosaves in
+    // changes_requested / draft, so 2026's text is not what AfrikaBurn read.
+    for (const status of ["changes_requested", "draft"] as const) {
+      dbMock.queue([
+        priorRow(2026, { status, s2LntPlan: "unsent edit" }),
+        priorRow(2025),
+      ]);
+      const comparison = await getRegistrationComparison({
+        groupId: GROUP,
+        editionYear: 2027,
+        current: registration({
+          carriedForwardFromId: null,
+          s2LntPlan: "LNT 2027",
+        }) as never,
+      });
+      expect(comparison?.priorYear).toBe(2025);
+      expect(comparison?.changes[0]?.prior).toBe("LNT 2025");
+    }
+  });
+
+  it("is null for a first-time camp", async () => {
+    dbMock.queue([]);
+    expect(
+      await getRegistrationComparison({
+        groupId: GROUP,
+        editionYear: 2027,
+        current: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("issues no write — reading history never touches completed_sections", async () => {
+    dbMock.queue([priorRow(2026)], [priorRow(2026)], [priorRow(2026)]);
+    await listPastRegistrations(GROUP, 2027);
+    await getPastRegistration(GROUP, 2027, 2026);
+    await getRegistrationComparison({
+      groupId: GROUP,
+      editionYear: 2027,
+      current: null,
+    });
+    expect(
+      dbMock.queries.filter((q) => q.kind !== "select").map((q) => q.kind),
+    ).toEqual([]);
   });
 });

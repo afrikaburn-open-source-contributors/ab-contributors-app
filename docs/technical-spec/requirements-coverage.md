@@ -49,8 +49,8 @@ Built: identity, camps and rosters, the annual registration and its review
 loop, questionnaires, bulletins and notifications, the supplier repository,
 an audit trail, wrangler assignment, and an in-app bug reporter — several of
 these (suppliers, the reporter, wranglers, bulletins) extend beyond what §1
-itself names. Not built: the camp-operations modules — shifts, budgets,
-tickets, layout.
+itself names. Camp shifts are partly built (§6). Not built: the other
+camp-operations modules — budgets, tickets, layout.
 
 **Deployment scope note:** the current build is single-organisation
 (one seeded `groups.kind='org'` row), single-edition-at-a-time, and
@@ -60,13 +60,13 @@ multi-tenancy that is not built.
 
 ## 2. Core modules — technical state 🚧
 
-**Requirement IDs:** ✅ CORE-009 · 🚧 CORE-001, CORE-005, CORE-010 · ❌ CORE-003, CORE-004, CORE-007, CORE-011 · ⚠️ CORE-002, CORE-006, CORE-008 _(Requirements §2)_
+**Requirement IDs:** ✅ CORE-009 · 🚧 CORE-001, CORE-003, CORE-005, CORE-010 · ❌ CORE-004, CORE-007, CORE-011 · ⚠️ CORE-002, CORE-006, CORE-008 _(Requirements §2)_
 
 | Module                                | State                                                                           | Doc                                                                                                                                              |
 | ------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Camper onboarding                     | 🚧                                                                              | [`03-burner-bio-and-profiles.md`](03-burner-bio-and-profiles.md)                                                                                 |
 | Camper database / camp list           | ⚠️                                                                              | [`03-burner-bio-and-profiles.md`](03-burner-bio-and-profiles.md), [`04-camps-directory-invites-roster.md`](04-camps-directory-invites-roster.md) |
-| Shift management                      | ❌                                                                              | —                                                                                                                                                |
+| Shift management                      | 🚧                                                                              | [Spec 05](../specifications/05-camp-shifts.md)                                                                                                   |
 | Budget and financial tracking         | ❌                                                                              | [`20-payment-reference-tracking.md`](20-payment-reference-tracking.md)                                                                           |
 | Work Access Pass allocation           | 🚧                                                                              | [`06-registration-and-review.md`](06-registration-and-review.md)                                                                                 |
 | Ticket allocation                     | ⚠️                                                                              | —                                                                                                                                                |
@@ -90,7 +90,7 @@ file to a questionnaire field, though not as camp-published media.
 
 ## 4. Camper database and camp list ⚠️
 
-**Requirement IDs:** ✅ CDB-027, CDB-035, CDB-037, CDB-038, CDB-040, CDB-041, CDB-043 · 🚧 CDB-031, CDB-032, CDB-039, CDB-042 · ❌ CDB-025, CDB-026, CDB-028, CDB-029, CDB-030, CDB-033, CDB-034, CDB-036 · ⚠️ CDB-001–CDB-024 _(Requirements §4)_
+**Requirement IDs:** ✅ CDB-025, CDB-027, CDB-030, CDB-031, CDB-032, CDB-035, CDB-036, CDB-037, CDB-038, CDB-040, CDB-041, CDB-043 · 🚧 CDB-011–CDB-014, CDB-033, CDB-034, CDB-039, CDB-042 · ❌ CDB-026, CDB-028, CDB-029 · ⚠️ CDB-001–CDB-010, CDB-015–CDB-024 _(Requirements §4)_
 
 Full detail and the Decision 008 drift note: [`03-burner-bio-and-profiles.md`](03-burner-bio-and-profiles.md).
 
@@ -102,9 +102,58 @@ ID numbers) is 🚧 by convention here but is better read as "not built by
 design" — see the drift note in the feature doc; masking is not partially
 implemented, it is deliberately replaced by non-exposure.
 
+**Updated by port-wave cluster 3 (Spec 03).** Camp projects now have a
+roster (`/camps/[slug]/roster`) for members who hold `view_member_details` —
+see [Spec 03](../specifications/03-camp-roster-and-placement-notify.md).
+
+- 🚧 **CDB-011–014** (arrival, departure, build, strike) moved ⚠️ → 🚧: each
+  member records them for the current edition on their own membership
+  (`membership_logistics`); roster viewers of that project see them. They
+  are self-owned, not fields on an admin-managed camper record, so the
+  Decision 008 question still stands.
+- ✅ **CDB-030** (export camper lists) moved ❌ → ✅: roster CSV export, which
+  deliberately carries no phone, emergency contact, ID, medical note or
+  email.
+- ✅ **CDB-031/032** (filter/search campers) moved 🚧 → ✅: the roster filters
+  by structural role, project role and bio status, and searches by name or
+  username.
+- 🚧 **CDB-033** (identify missing information) moved ❌ → 🚧: the roster
+  shows and filters bio completeness (complete / incomplete / none); it does
+  not name which fields are missing.
+- ❌ **CDB-028** (edit camper records) stays ❌: members edit only their own
+  logistics; an admin editing another camper is out of scope.
+
+**Updated by port-wave cluster 4 (Spec 04).** ✅ **CDB-036** (archive campers
+without permanently deleting historical records) moved ❌ → ✅: a lead or
+co-lead can archive a member, who becomes a former member. Archiving revokes
+camp access everywhere (`activeMembership()`), while the row, roles held,
+logistics, questionnaire answers and audit trail are kept; restore brings the
+person back as a plain member. Known edge cases (restore through an invite,
+a questionnaire sent while an archive lands, a lead leaving after archiving
+everyone) are listed in
+[Spec 04](../specifications/04-archive-former-camp-members.md).
+
+**Spec 16 (in review).** [Spec 16](../specifications/16-member-notes-and-duplicate-hints.md)
+ports source `573c436` and `55c2ed4` (migrations `0042`, `0043`). The marks
+above move when it merges:
+
+- ✅ **CDB-025** (notes visible only to authorised administrators) moved ❌ → ✅: a project's
+  leads, co-leads, captains and `member_notes` holders keep encrypted notes
+  about members on the member's profile; the member and other campers never
+  see them, which also meets the section's closing line on private
+  administrative notes.
+- 🚧 **CDB-034** (identify duplicate records) moved ❌ → 🚧: the roster flags
+  two current members of one project with similar usernames as a possible
+  duplicate, for roster viewers to dismiss. Nothing else is compared, other
+  projects are not checked, and nothing is merged.
+- Notes add free-text personal data kept by leads with no time limit and
+  unaudited reads; see the Spec's implementation gaps for `CDB-040`,
+  `CDB-042` and `CDB-043`, whose marks are unchanged. Whether camps need
+  admin-managed records still waits on Decision 008.
+
 ## 4a. Camper communications
 
-**Requirement IDs:** ❌ COMM-001, COMM-002, COMM-005, COMM-008–COMM-011, COMM-018, COMM-020 · 🚧 COMM-003, COMM-012, COMM-013–COMM-016 · ✅ COMM-004, COMM-006, COMM-007, COMM-017, COMM-019 _(Requirements §4a — added to the Requirements 2026-08-10; absent from earlier versions of this document, which is corrected here)_
+**Requirement IDs:** ❌ COMM-001, COMM-002, COMM-005, COMM-009–COMM-011, COMM-020 · 🚧 COMM-003, COMM-008, COMM-012, COMM-013–COMM-016, COMM-018 · ✅ COMM-004, COMM-006, COMM-007, COMM-017, COMM-019 _(Requirements §4a — added to the Requirements 2026-08-10; absent from earlier versions of this document, which is corrected here)_
 
 - ✅ **COMM-004/005/007** (burner details, bio, home location on request):
   a privacy-gated public profile projection exists — see
@@ -117,31 +166,106 @@ implemented, it is deliberately replaced by non-exposure.
 - 🚧 **COMM-003** (selecting a tile opens a shared profile): works from a
   camp roster row; there is no cross-camp people directory to select a tile
   from in the first place.
-- 🚧 **COMM-012** (group communications): org → audience broadcasts exist
-  (bulletins); no camp-level announcement channel — see
-  [`11-bulletins-and-notifications.md`](11-bulletins-and-notifications.md).
+- 🚧 **COMM-012** (group communications): org → audience broadcasts
+  (bulletins) and camp announcements (draft, publish, pin, must-acknowledge)
+  exist. Scheduled send ships OFF until something calls
+  `/api/announcements/dispatch` (`ANNOUNCEMENT_DISPATCH_ENABLED`) — see
+  [`11-bulletins-and-notifications.md`](11-bulletins-and-notifications.md) and
+  [Spec 02](../specifications/02-camp-announcements-and-direct-messages.md).
 - 🚧 **COMM-013–016** (group formation — shifts, functions, friends):
   custom project roles are the only grouping mechanism — see
   [`05-camp-roles-and-officers.md`](05-camp-roles-and-officers.md).
 - ❌ **COMM-001/002** (photo-tile dashboard): blocked on there being no
   photo column on `burner_bios` at all.
-- ❌ **COMM-008–011** (messaging, calling, video invites, scheduling),
-  **COMM-018** (control over being contacted at all), **COMM-020**
-  (cross-camp Village visibility): none of these exist; there is no contact
-  channel built to control in the first place.
+- 🚧 **COMM-008** (in-app messaging): one-to-one direct messages between
+  burners exist (`/messages`): participant-only reads, blocks, disappearing
+  timers, and reports to an org safety queue. There are no group threads — see
+  [Spec 02](../specifications/02-camp-announcements-and-direct-messages.md).
+- 🚧 **COMM-018** (control over being contacted at all): each burner sets who
+  may message them (nobody / camp-mates / anyone) and can block; the
+  cross-camp directory this was meant to govern does not exist yet
+  (COMM-001/002/020).
+- ❌ **COMM-009–011** (calling, video invites, scheduling), **COMM-020**
+  (cross-camp Village visibility): not built.
 
-## 5. Camper statistics ❌
+**Updated by port-wave cluster 2 (Spec 02).** COMM-008 and COMM-018 moved from ❌
+to 🚧; COMM-012 stays 🚧 with its gap description updated.
 
-**Requirement IDs:** ❌ STATS-001–STATS-031 _(Requirements §5 — nothing built; distinct from the org-facing status board, [`17-org-status-board.md`](17-org-status-board.md))_
+**Spec 13 (in review).** [Spec 13](../specifications/13-camp-meetings-and-calendar.md)
+ports source `f1b2232` (migration `0039`): camp meetings for the whole camp
+or chosen roles, with an https call link, agenda, notes, "who came" and an
+`.ics` download, plus a read-only camp calendar. It claims COMM-011 and, in
+part, COMM-010 (a call link per meeting, not from a directory). It touches
+COMM-012 (in-app notices when a meeting is scheduled, moved or cancelled;
+Spec 02 owns it) and SHIFT-019 (the calendar lists the viewer's own shifts;
+Spec 05 owns it). Meeting notices are in-app only and ignore contact settings
+(COMM-018 is left as a product call). This section's marks are updated when
+Spec 13 is approved.
 
-Nothing built for camps. Counts things that do not exist yet (shifts, fees,
-tickets, passes).
+**Spec 14 (in review).** [Spec 14](../specifications/14-camp-teams-and-team-chat.md)
+ports source `7752fce` (migrations `0040`, `0041`): the camp's shift teams
+become camp teams with a page each, team leads, open or leads-add joining,
+and one in-app group chat per team. It claims COMM-014 and, in part,
+COMM-008, COMM-012, COMM-013 and COMM-016; COMM-015 (friend groups) and
+COMM-020 stay unbuilt. When it merges, "There are no group threads" under
+COMM-008 and "custom project roles are the only grouping mechanism" under
+COMM-013–016 no longer hold. A lead can add a member to a team and its chat
+whatever their contact setting (COMM-018 is left as a product call). This
+section's marks are updated when Spec 14 is approved.
 
-## 6. Shift management ❌
+## 5. Camper statistics 🚧
 
-**Requirement IDs:** ❌ SHIFT-001–SHIFT-029 _(Requirements §6 — nothing built)_
+**Requirement IDs:** 🚧 STATS-017, STATS-018, STATS-019, STATS-022, STATS-024, STATS-025 · ❌ STATS-001–STATS-016, STATS-020, STATS-021, STATS-023, STATS-026–STATS-031 _(Requirements §5 — distinct from the org-facing status board, [`17-org-status-board.md`](17-org-status-board.md))_
 
-Nothing exists — no shifts, no sign-ups, no attendance.
+The camp roster shows a stats card (`deriveCampRosterStats`): total campers
+(STATS-017), new (STATS-018) and returning (STATS-019) campers from the bio's
+first-time flag, completed bios (STATS-022, read as bio completion rather
+than an onboarding flow), and build- and strike-team numbers (STATS-024/025)
+from members' own logistics. All six are 🚧: the counts still include
+deleted (sanitised) accounts — source fix `b3bcb7f` is not ported; see
+[Spec 03](../specifications/03-camp-roster-and-placement-notify.md). There
+are no per-camper statistics (STATS-001–016), nothing counts shift sign-ups,
+and nothing counts things that do not exist yet (fees, tickets, passes).
+
+**Updated by port-wave cluster 3 (Spec 03).** STATS-017/018/019/022/024/025
+moved from ❌ to 🚧.
+
+**Spec 10 (in review).** [Spec 10](../specifications/10-camp-statistics.md)
+ports source `b3bcb7f`: the roster counts skip deleted accounts, and theme
+camps get a camp statistics page and a per-member participation summary.
+Spec 10 reads STATS-022 as onboarding completion and STATS-018/019 as camp
+tenure, not the bio's first-time flag. This section's marks are updated when
+Spec 10 is approved.
+
+## 6. Shift management 🚧
+
+**Requirement IDs:** ✅ SHIFT-001, SHIFT-003–SHIFT-005, SHIFT-008, SHIFT-010, SHIFT-012, SHIFT-013, SHIFT-017–SHIFT-019, SHIFT-021, SHIFT-022, SHIFT-025 · 🚧 SHIFT-002, SHIFT-020 · ❌ SHIFT-006, SHIFT-007, SHIFT-009, SHIFT-011, SHIFT-014–SHIFT-016, SHIFT-023, SHIFT-024, SHIFT-026–SHIFT-029 _(Requirements §6)_
+
+Full detail: [Spec 05](../specifications/05-camp-shifts.md).
+
+**Updated by port-wave cluster 5 (Spec 05).** Shift management moved from ❌
+to 🚧 (CORE-003 with it). Structural leads and admins create, edit and delete
+shifts (date, start, duration, capacity, optional team and required camp
+project role, `open` or `assign` sign-up) and keep a starter team list.
+Members see every build, event and strike day, sign up for open shifts, see
+their own schedule, hand a shift to a named campmate or offer it for anyone
+eligible to take, and get an in-app notice when a lead assigns, removes,
+changes or cancels their shift. A replacement must accept and hold any
+required role before a spot moves, and the holder stays on the shift until
+it does.
+
+- 🚧 **SHIFT-002** (repeating shifts): a lead repeats a shift over a bounded
+  run of days (`SHIFT_MAX_REPEAT`), not an open-ended recurrence.
+- 🚧 **SHIFT-020** (request a swap): "swap" is a give-away or hand-on to a
+  named campmate, not a two-way exchange.
+- ❌ **SHIFT-023** (administrator approval for swaps): deferred. Swaps and
+  hand-ons need no lead approval in this port; building the approval step
+  later is still open.
+- ❌ **SHIFT-006/007** (shift lead, free-text skills), **SHIFT-009**
+  (compulsory flag), **SHIFT-011** (Village-wide shifts), **SHIFT-014–016**
+  (attendance, late cancellations, no-shows), **SHIFT-024** and
+  **SHIFT-026–029** (reminders on any channel): not built. A camp project
+  role stands in for skills (SHIFT-008).
 
 ## 7. Working budget 🚧
 
@@ -150,6 +274,16 @@ Nothing exists — no shifts, no sign-ups, no attendance.
 See [`20-payment-reference-tracking.md`](20-payment-reference-tracking.md).
 No decision record exists at all for §7's broader scope (working budget
 tool vs. permanently out of scope) — see the drift note there.
+
+**Spec 11 (in review).** [Spec 11](../specifications/11-camp-budget-dues-and-claims.md)
+ports source `f065be2` (migration `0037`): theme camps get a money page with
+a budget by category (planned and actual, draft or approved), member dues and
+expense claims, as records. Its Requirement IDs list which `BUDGET-*` IDs it
+meets fully or in part. The plan stays editable after approval, which the
+section's closing line ("without deleting or overwriting the original
+approved budget") does not allow; Spec 11 lists this as a gap. Still no
+decision record for §7's scope. This section's marks are updated when Spec 11
+is approved.
 
 ## 8. Camp fees and payment gateway ⚠️
 
@@ -161,9 +295,23 @@ recorded — staff reconcile EFT and cash manually." Verified false in the
 present tense — `payments` has zero application readers or writers today;
 the tracking logic is built and dormant, not active.
 
+**Spec 11 (in review).** [Spec 11](../specifications/11-camp-budget-dues-and-claims.md)
+records camp dues and money received in new `member_dues` and
+`dues_payments` tables, shows each member their existing
+`memberships.ref_code` to quote, and takes any number of recorded
+instalments. It covers `PAY-010`–`012` and
+`PAY-018`–`020` as records only, and `PAY-004` in part. It does not use the
+`payments` table and adds no gateway, card capture, payment link or payout;
+`PAY-013` (due dates) is not built. This section's marks are updated when
+Spec 11 is approved.
+
 ## 9. Work Access Pass allocation 🚧
 
 **Requirement IDs:** 🚧 WAP-001 · ❌ WAP-002–WAP-017 _(Requirements §9)_
+
+_Spec 09 (in review) ports named pass lists, org review and an approved-list
+CSV. Its own Requirements table lists which `WAP-*` IDs it meets fully or in
+part; this section is updated to match when Spec 09 is approved._
 
 See [`06-registration-and-review.md`](06-registration-and-review.md) and
 [`09-exports-and-scheduled-jobs.md`](09-exports-and-scheduled-jobs.md).
@@ -190,11 +338,27 @@ preferences at registration. See
 drift note on the "no structured geo data exists" premise, which Decision
 012's own record contradicts.
 
+**Spec 12 (in review, held for Decision 011).** [Spec 12](../specifications/12-camp-layout-editor.md)
+ports source `2484e22` (migration `0038`): a scale layout editor in metres
+for theme camps, with a palette of estimated sizes, advisory warnings, a
+read-only plan for every current member, and a snapshot pinned on submit
+that the org console shows in section 4. It reads no AfrikaBurn map data.
+Its Requirement IDs list which `LAYOUT-*` IDs it meets fully or in part.
+This section's marks are updated only if Decision 011 is accepted and Spec
+12 is approved.
+
 ## 12. Private tent placement under Bedouin tents ❌
 
 **Requirement IDs:** ❌ TENT-001–TENT-034 _(Requirements §12 — depends entirely on §11)_
 
 Depends entirely on §11.
+
+**Spec 12 (in review, held for Decision 011).** [Spec 12](../specifications/12-camp-layout-editor.md)
+lets a shade structure open as its own covered area where private tents are
+placed, with free-text labels only (no link to a member) and warnings for
+walkways, support poles, rigging zones and the covered area's edge. No
+auto-arrange or capacity estimate (`TENT-011`, `TENT-012`, `TENT-015`,
+`TENT-030`–`TENT-034`). Its Requirement IDs list which `TENT-*` IDs it meets.
 
 ## 13. AfrikaBurn map and erf placement ⚠️
 
@@ -208,7 +372,7 @@ all — but it is a step this document did not previously record.
 
 ## 14. Annual registration and placement submission ✅
 
-**Requirement IDs:** ✅ REG-001, REG-002, REG-004, REG-005, REG-007, REG-011, REG-012, REG-014, REG-018, REG-021, REG-022–REG-028 · 🚧 REG-006, REG-029, REG-030 · ❌ REG-003, REG-008, REG-009, REG-010, REG-013, REG-015, REG-016, REG-017, REG-019, REG-020 _(Requirements §14)_
+**Requirement IDs:** ✅ REG-001, REG-002, REG-004, REG-005, REG-007, REG-011, REG-012, REG-014, REG-018, REG-021, REG-022–REG-028 · 🚧 REG-006, REG-013, REG-015, REG-016, REG-017, REG-029, REG-030 · ❌ REG-003, REG-008, REG-009, REG-010, REG-019, REG-020 _(Requirements §14)_
 
 Full detail: [`06-registration-and-review.md`](06-registration-and-review.md).
 **Corrected 2026-09-11**: REG-013/015/020 (power, fire, safety
@@ -221,9 +385,28 @@ Also shipped and now documented: placement CSV export, registration
 deadline reminders (built, unscheduled) — see
 [`09-exports-and-scheduled-jobs.md`](09-exports-and-scheduled-jobs.md).
 
+**Spec 17 (in review).** [Spec 17](../specifications/17-registration-power-fire-gas-water.md)
+ports source `65972d3` (migration `0044`). The marks above move when it
+merges, and the 2026-09-11 note that `apps/org/lib/queries.ts` hardcodes the
+officer-trigger checks to `false` is then stale: both apps read the section 4
+gates through `officerTriggersFromRegistration`.
+
+- 🚧 **REG-013** (power) moved ❌ → 🚧: whether a generator comes, yes or no;
+  no size or power source.
+- 🚧 **REG-015** (fire) moved ❌ → 🚧: whether there is fire and which kinds;
+  extinguisher guidance derived from the layout, nothing collected.
+- 🚧 **REG-016** (gas) moved ❌ → 🚧: whether gas or liquid fuel comes, plus
+  an optional gas and fuel record; not shared with the Gas app.
+- 🚧 **REG-017** (water) moved ❌ → 🚧: a rough water guide from population
+  and dates, labelled not a water order.
+- **REG-021** (consent and policy confirmations): Spec 17 adds only plain
+  policy links beside the gates and records no confirmation, so it is a
+  partial contribution; the existing ✅ mark is unchanged.
+- **REG-020** (safety documentation) stays ❌, not built.
+
 ## 15. Previous-year submissions ✅
 
-**Requirement IDs:** ✅ PREVYR-002, PREVYR-003, PREVYR-011, PREVYR-012, PREVYR-013 · 🚧 PREVYR-001, PREVYR-008, PREVYR-009, PREVYR-010, PREVYR-016, PREVYR-022, PREVYR-024, PREVYR-025 · ❌ PREVYR-004–007, PREVYR-014, PREVYR-015, PREVYR-017, PREVYR-019–021, PREVYR-023 _(Requirements §15)_
+**Requirement IDs:** ✅ PREVYR-001, PREVYR-002, PREVYR-003, PREVYR-009, PREVYR-010, PREVYR-011, PREVYR-012, PREVYR-013, PREVYR-014 · 🚧 PREVYR-006, PREVYR-007, PREVYR-008, PREVYR-016, PREVYR-022, PREVYR-024, PREVYR-025 · ❌ PREVYR-004, PREVYR-005, PREVYR-015, PREVYR-017, PREVYR-019–021, PREVYR-023 _(Requirements §15)_
 
 Full detail: [`07-previous-year-carry-forward.md`](07-previous-year-carry-forward.md).
 
@@ -235,6 +418,22 @@ all shipped in the registration-season release (before this correction).
 The rollover rule (blank every Form-2 field, carry only Form-1) is a
 deliberate design choice, not an oversight — see the drift note in the
 feature doc.
+
+**Updated by port-wave cluster 1 (Spec 01).** PREVYR-001 (view all previous
+submissions), PREVYR-009/010 (year-on-year comparison, changed vs unchanged)
+and PREVYR-014 (duplicate from any earlier same-camp submission) are ✅:
+`/registration/history`, a chooser for the carry-forward source (any strictly
+earlier same-camp edition, whatever its status) and `/registration/changes`.
+
+**Spec 17 (in review).** [Spec 17](../specifications/17-registration-power-fire-gas-water.md)
+moves two marks when it merges:
+
+- 🚧 **PREVYR-006** and **PREVYR-007** (carry infrastructure and safety
+  information forward) moved ❌ → 🚧: the optional gas and fuel record can be
+  started from last edition's saved record as a draft that counts for nothing
+  until saved. The section 4 gates do not carry.
+- **PREVYR-017**, **PREVYR-019** to **PREVYR-021** (safety certificates,
+  insurance, fire and gas documentation) stay ❌, not built.
 
 ## 16. Plug-and-play and turnkey prevention 🚧
 
@@ -262,14 +461,16 @@ value and a new relation table, neither of which exists today.
 
 ## 18. Creative Project Mode 🚧
 
-**Requirement IDs:** ✅ CREATIVE-001, CREATIVE-002, CREATIVE-009, CREATIVE-018 · 🚧 CREATIVE-005, CREATIVE-007 · ❌ CREATIVE-003, CREATIVE-004, CREATIVE-006, CREATIVE-010, CREATIVE-012, CREATIVE-013, CREATIVE-014, CREATIVE-015, CREATIVE-017, CREATIVE-019 · ⚠️ CREATIVE-008, CREATIVE-011, CREATIVE-016 _(Requirements §18)_
+**Requirement IDs:** ✅ CREATIVE-001, CREATIVE-002, CREATIVE-009, CREATIVE-018, CREATIVE-014, CREATIVE-017, CREATIVE-019 · 🚧 CREATIVE-005, CREATIVE-007 · ❌ CREATIVE-003, CREATIVE-004, CREATIVE-006, CREATIVE-010, CREATIVE-012, CREATIVE-013, CREATIVE-015 · ⚠️ CREATIVE-008, CREATIVE-011, CREATIVE-016 _(Requirements §18)_
 
 Full detail: [`19-creative-projects.md`](19-creative-projects.md).
-**Corrected 2026-09-11**: CREATIVE-014 (Work Access Passes) and
-CREATIVE-017 (safety documents) moved 🚧 → ❌ — projects have no WAP field
-and no safety-document upload at all, contradicting this section's earlier
-"arrives roughly free" framing; camps got carry-forward in the
-registration-season release and creative projects did not (CREATIVE-019).
+**Updated by port-wave cluster 1 (Spec 01).** CREATIVE-014 (Work Access
+Passes), CREATIVE-017 (safety documents) and CREATIVE-019 (previous-year
+duplication) moved ❌ → ✅: projects now carry a WAP request, safety documents
+with expiry, and a carry-forward action, and the questionnaire routes mount on
+`/artworks` and `/vehicles` (CREATIVE-007 stays 🚧). Known limits, both listed
+in the Spec: WAP counts on org review are not capability-gated, and safety
+documents are stored as public (unguessable-URL) blobs.
 
 ## 19. Permissions and security ✅
 

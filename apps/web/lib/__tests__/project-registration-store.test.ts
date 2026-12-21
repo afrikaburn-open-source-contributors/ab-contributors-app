@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { schema } from "@quagga/db";
+import { MAX_SAFETY_DOCUMENTS } from "@quagga/core";
 import { boundStrings, dbMock, uniqueViolation } from "@/test/db-mock";
 
 vi.mock("../db", async () => (await import("@/test/db-mock")).dbModuleMock());
@@ -22,6 +23,7 @@ const {
   getProjectRegistrationForEdit,
   updateProjectRegistration,
   getProjectRegistrationAnswers,
+  carryForwardProjectRegistration,
   PROJECT_REGISTRATION_VERSION,
 } = await import("../project-registration-store");
 
@@ -375,6 +377,7 @@ describe("updateProjectRegistration", () => {
       editionId: EDITION_2026,
       kind: "mutant_vehicle" as const,
       editorUserId: USER,
+      editorEmail: "hatter@example.test",
       description: "Now with a spout.",
       submit: false,
       columns: COLUMNS,
@@ -383,14 +386,67 @@ describe("updateProjectRegistration", () => {
     };
   }
 
-  it("refuses an unstarted registration instead of creating one", async () => {
-    dbMock.queue([]);
+  /**
+   * A RETURNING PROJECT'S NEW YEAR. The create path writes the first edition's
+   * row with the group, so this used to refuse an absent row — which meant no
+   * project could ever register a second edition: the edit page opened on an
+   * editable draft and every save answered "hasn't been started yet". Queue:
+   * status probe (none), then in the transaction the group read, the groups
+   * update, the registration insert, the answer insert, the documents read.
+   */
+  it("opens this edition's registration for a returning project", async () => {
+    dbMock.queue([], [{ slug: "the-teapot" }], [], [{ id: "reg-2027" }]);
 
-    expect(await updateProjectRegistration(updateInput())).toEqual({
-      ok: false,
-      error: "This registration hasn't been started yet.",
+    const result = await updateProjectRegistration(
+      updateInput({ editionId: EDITION_2027 }),
+    );
+
+    expect(result).toEqual({ ok: true, slug: "the-teapot" });
+    expect(dbMock.transactions).toBe(1);
+    const reg = dbMock.writesTo(schema.registrations)[0]!;
+    expect(reg.kind).toBe("insert");
+    expect(reg.arg("values")).toMatchObject({
+      groupId: GROUP,
+      editionId: EDITION_2027,
+      status: "draft",
+      s1ContactEmail: "hatter@example.test",
+      completedSections: [],
+      submittedAt: null,
     });
-    expect(dbMock.transactions).toBe(0);
+    const ans = dbMock.writesTo(schema.questionnaireResponses)[0]!;
+    expect(ans.arg("values")).toMatchObject({
+      editionId: EDITION_2027,
+      definitionKey: `proj:${GROUP}:mv-registration`,
+      completedAt: null,
+    });
+  });
+
+  it("submits a returning project's first save through the state machine", async () => {
+    dbMock.queue([], [{ slug: "the-teapot" }], [], [{ id: "reg-2027" }]);
+
+    await updateProjectRegistration(
+      updateInput({ editionId: EDITION_2027, submit: true }),
+    );
+
+    const values = dbMock.writesTo(schema.registrations)[0]!.arg("values") as {
+      status: string;
+      submittedAt: Date;
+    };
+    expect(values.status).toBe("submitted");
+    expect(values.submittedAt.getTime()).toBe(FROZEN_NOW);
+  });
+
+  it("tells a co-lead who lost the new-year race to reload", async () => {
+    // The insert's ON CONFLICT DO NOTHING returned no row: someone else opened
+    // this edition first. Writing answers against nothing would orphan them.
+    dbMock.queue([], [{ slug: "the-teapot" }], [], []);
+
+    const result = await updateProjectRegistration(
+      updateInput({ editionId: EDITION_2027 }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(dbMock.writesTo(schema.questionnaireResponses)).toHaveLength(0);
   });
 
   it("refuses a locked registration, and writes nothing", async () => {
@@ -415,12 +471,18 @@ describe("updateProjectRegistration", () => {
    * the status probe, the `groups` update, the `registrations` update, then the
    * existing-answer probe.
    */
-  function queueUpdate(current: unknown, existingAnswers: unknown[]) {
-    dbMock.queue([current], [], [], existingAnswers);
+  function queueUpdate(
+    current: unknown,
+    existingAnswers: unknown[],
+    existingDocuments: unknown[] = [],
+  ) {
+    dbMock.queue([current], [], [], existingAnswers, [], existingDocuments);
   }
 
   it("saves an editable draft without changing its status", async () => {
-    queueUpdate({ status: "draft", slug: "the-teapot" }, [{ id: "resp-1" }]);
+    queueUpdate({ id: "reg-1", status: "draft", slug: "the-teapot" }, [
+      { id: "resp-1" },
+    ]);
 
     const result = await updateProjectRegistration(updateInput());
 
@@ -437,7 +499,9 @@ describe("updateProjectRegistration", () => {
   it.each(["draft", "changes_requested"])(
     "sends %s to submitted through the shared state machine",
     async (from) => {
-      queueUpdate({ status: from, slug: "the-teapot" }, [{ id: "resp-1" }]);
+      queueUpdate({ id: "reg-1", status: from, slug: "the-teapot" }, [
+        { id: "resp-1" },
+      ]);
 
       await updateProjectRegistration(updateInput({ submit: true }));
 
@@ -455,7 +519,7 @@ describe("updateProjectRegistration", () => {
   );
 
   it("updates the EXISTING answer row rather than forking a second", async () => {
-    queueUpdate({ status: "draft", slug: "the-teapot" }, [
+    queueUpdate({ id: "reg-1", status: "draft", slug: "the-teapot" }, [
       { id: "resp-existing" },
     ]);
 
@@ -470,7 +534,7 @@ describe("updateProjectRegistration", () => {
   });
 
   it("inserts an answer row keyed to the editor when none exists", async () => {
-    queueUpdate({ status: "draft", slug: "the-teapot" }, []);
+    queueUpdate({ id: "reg-1", status: "draft", slug: "the-teapot" }, []);
 
     await updateProjectRegistration(updateInput({ editorUserId: "co-lead" }));
 
@@ -484,7 +548,9 @@ describe("updateProjectRegistration", () => {
   });
 
   it("binds the edition into the existing-answer probe", async () => {
-    queueUpdate({ status: "draft", slug: "the-teapot" }, [{ id: "resp-2027" }]);
+    queueUpdate({ id: "reg-1", status: "draft", slug: "the-teapot" }, [
+      { id: "resp-2027" },
+    ]);
 
     await updateProjectRegistration(updateInput({ editionId: EDITION_2027 }));
 
@@ -502,7 +568,9 @@ describe("updateProjectRegistration", () => {
   });
 
   it("commits group, registration and answers together", async () => {
-    queueUpdate({ status: "draft", slug: "the-teapot" }, [{ id: "r" }]);
+    queueUpdate({ id: "reg-1", status: "draft", slug: "the-teapot" }, [
+      { id: "r" },
+    ]);
 
     await updateProjectRegistration(updateInput());
 
@@ -513,6 +581,432 @@ describe("updateProjectRegistration", () => {
     expect(dbMock.writesTo(schema.groups)[0]!.arg("set")).toMatchObject({
       description: "Now with a spout.",
     });
+  });
+});
+
+describe("work access passes (moved to the Passes page, feature-source epic #53)", () => {
+  it("never writes the old WAP count on create", async () => {
+    await createProjectRegistration(input({ columns: { ...COLUMNS } }));
+    const values = dbMock
+      .writesTo(schema.registrations)[0]!
+      .arg("values") as Record<string, unknown>;
+    expect(values).not.toHaveProperty("s4WorkAccessPasses");
+  });
+
+  it("never touches it on update, so an earlier form's number survives", async () => {
+    dbMock.queue(
+      [{ id: "reg-1", status: "draft", slug: "the-teapot" }],
+      [],
+      [],
+      [{ id: "r" }],
+    );
+    await updateProjectRegistration({
+      groupId: GROUP,
+      editionId: EDITION_2026,
+      kind: "artwork",
+      editorUserId: USER,
+      editorEmail: null,
+      description: null,
+      submit: false,
+      columns: { ...COLUMNS },
+      answers: ANSWERS,
+    });
+    const set = dbMock.writesTo(schema.registrations)[0]!.arg("set") as Record<
+      string,
+      unknown
+    >;
+    expect(set).not.toHaveProperty("s4WorkAccessPasses");
+  });
+});
+
+describe("safety documents", () => {
+  const DOC = {
+    title: "Roadworthy certificate",
+    url: "https://blob.example/roadworthy.pdf",
+    expiresOn: "2027-06-30",
+  };
+
+  it("attaches documents to the new registration row on create", async () => {
+    // Queue: registration insert (returning its id), the documents read.
+    dbMock.queue([{ id: "reg-1" }], []);
+
+    await createProjectRegistration(input({ safetyDocuments: [DOC] }));
+
+    const docs = dbMock.writesTo(schema.registrationSafetyDocuments);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.tx).toBe(true);
+    expect(docs[0]!.arg("values")).toEqual([
+      { registrationId: "reg-1", ...DOC, uploadedByUserId: USER },
+    ]);
+  });
+
+  it("keeps an unchanged document's row, deletes a removed one, inserts a new one", async () => {
+    const kept = { id: "doc-kept", ...DOC };
+    const removed = {
+      id: "doc-gone",
+      title: "Old fire cert",
+      url: "https://blob.example/old.pdf",
+      expiresOn: "2026-01-01",
+    };
+    const added = {
+      title: "Fire safety certificate",
+      url: "https://blob.example/fire.pdf",
+      expiresOn: "2027-12-31",
+    };
+    dbMock.queue(
+      [{ id: "reg-1", status: "draft", slug: "the-teapot" }],
+      [],
+      [],
+      [{ id: "resp-1" }],
+      [],
+      [kept, removed],
+    );
+
+    await updateProjectRegistration({
+      groupId: GROUP,
+      editionId: EDITION_2026,
+      kind: "mutant_vehicle",
+      editorUserId: "co-lead",
+      editorEmail: null,
+      description: null,
+      submit: false,
+      columns: COLUMNS,
+      answers: ANSWERS,
+      safetyDocuments: [DOC, added],
+    });
+
+    const writes = dbMock.writesTo(schema.registrationSafetyDocuments);
+    const deletes = writes.filter((w) => w.kind === "delete");
+    const inserts = writes.filter((w) => w.kind === "insert");
+    expect(deletes).toHaveLength(1);
+    const bound = boundStrings(deletes[0]!);
+    expect(bound).toContain("doc-gone");
+    // The unchanged document is NOT re-inserted under whoever saved last.
+    expect(bound).not.toContain("doc-kept");
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]!.arg("values")).toEqual([
+      { registrationId: "reg-1", ...added, uploadedByUserId: "co-lead" },
+    ]);
+  });
+
+  const groupRow = {
+    id: GROUP,
+    name: "The Teapot",
+    slug: "the-teapot",
+    description: null,
+    kind: "mutant_vehicle",
+  };
+  const regRow = {
+    id: "reg-1",
+    status: "draft",
+    carriedForwardAt: null,
+  };
+
+  it.each(["member", "god", "org_staff", "engineer"])(
+    "never reads them for a %s",
+    async (role) => {
+      dbMock.queue([groupRow], [{ role }], [regRow], []);
+
+      const ctx = await getProjectRegistrationForEdit(
+        "the-teapot",
+        "mutant_vehicle",
+        USER,
+        EDITION_2026,
+      );
+
+      expect(ctx!.safetyDocuments).toEqual([]);
+      // Refused BEFORE the read, not filtered after it.
+      expect(
+        dbMock.queriesTouching(schema.registrationSafetyDocuments),
+      ).toHaveLength(0);
+    },
+  );
+
+  it.each(["lead", "admin"])("reads them for the %s", async (role) => {
+    dbMock.queue([groupRow], [{ role }], [regRow], [], [{ id: "d", ...DOC }]);
+
+    const ctx = await getProjectRegistrationForEdit(
+      "the-teapot",
+      "mutant_vehicle",
+      USER,
+      EDITION_2026,
+    );
+
+    expect(ctx!.safetyDocuments).toEqual([{ id: "d", ...DOC }]);
+  });
+});
+
+describe("carryForwardProjectRegistration", () => {
+  const SOURCE = {
+    registrationId: "reg-2026",
+    editionId: EDITION_2026,
+    editionYear: 2026,
+    editionName: "AfrikaBurn 2026",
+    status: "approved",
+  };
+  const PRIOR = {
+    base_vehicle: "1974 Land Rover",
+    mutation_description: "A driveable teapot.",
+    photos: ["https://blob.example/teapot.jpg"],
+    soop_level: "amplified_small",
+    flame_effects: false,
+    night_driving: true,
+    acknowledgements: ["speed_limit", "testing_station", "driver_indemnity"],
+    work_access_passes: 3,
+  };
+  const STILL_VALID = {
+    title: "Roadworthy",
+    url: "https://blob.example/rw.pdf",
+    expiresOn: "2027-12-31",
+    uploadedByUserId: "original-uploader",
+  };
+  const LAPSES = {
+    title: "Fire cert",
+    url: "https://blob.example/fire.pdf",
+    expiresOn: "2027-04-28",
+    uploadedByUserId: "original-uploader",
+  };
+
+  function carry() {
+    return carryForwardProjectRegistration({
+      groupId: GROUP,
+      kind: "mutant_vehicle",
+      editionId: EDITION_2027,
+      editionYear: 2027,
+      editionEndDate: "2027-05-02",
+      editorUserId: USER,
+      editorEmail: "hatter@example.test",
+    });
+  }
+
+  it("refuses a first-timer", async () => {
+    dbMock.queue([]);
+    expect((await carry()).ok).toBe(false);
+    expect(dbMock.transactions).toBe(0);
+  });
+
+  it("seeds a DRAFT with only the carried answers, never complete", async () => {
+    // source · prior answers · prior docs · [tx] existing reg · current answers
+    // · registration insert (returning) · answer insert · docs insert
+    dbMock.queue(
+      [SOURCE],
+      [{ responses: PRIOR }],
+      [STILL_VALID, LAPSES],
+      [],
+      [],
+      [{ id: "reg-2027" }],
+    );
+
+    const result = await carry();
+
+    expect(result).toMatchObject({ ok: true, filled: 3, documents: 1 });
+    const reg = dbMock.writesTo(schema.registrations)[0]!;
+    expect(reg.arg("values")).toMatchObject({
+      status: "draft",
+      editionId: EDITION_2027,
+      carriedForwardFromId: "reg-2026",
+      s4LayoutUploadUrls: PRIOR.photos,
+      completedSections: [],
+    });
+    expect(reg.arg("values")).not.toHaveProperty("submittedAt");
+
+    const ans = dbMock.writesTo(schema.questionnaireResponses)[0]!;
+    const values = ans.arg("values") as {
+      responses: Record<string, unknown>;
+      completedAt: Date | null;
+    };
+    // PRE-FILLED IS NOT COMPLETE.
+    expect(values.completedAt).toBeNull();
+    expect(values.responses).toEqual({
+      base_vehicle: PRIOR.base_vehicle,
+      mutation_description: PRIOR.mutation_description,
+      photos: PRIOR.photos,
+    });
+    // The DMV acknowledgements are a person committing THIS year.
+    expect(values.responses).not.toHaveProperty("acknowledgements");
+
+    // Only the document still in force on the event's last day comes across,
+    // as a NEW row, under its original uploader.
+    const docs = dbMock.writesTo(schema.registrationSafetyDocuments);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.arg("values")).toEqual([
+      {
+        registrationId: "reg-2027",
+        title: STILL_VALID.title,
+        url: STILL_VALID.url,
+        expiresOn: STILL_VALID.expiresOn,
+        uploadedByUserId: "original-uploader",
+      },
+    ]);
+  });
+
+  it("fills only what this year's draft left empty", async () => {
+    dbMock.queue(
+      [SOURCE],
+      [{ responses: PRIOR }],
+      [],
+      [{ id: "reg-2027", status: "draft", carriedForwardAt: null }],
+      [{ id: "resp-2027", responses: { base_vehicle: "Typed this year" } }],
+      [], // documents the draft already holds
+      [{ id: "reg-2027" }],
+    );
+
+    const result = await carry();
+
+    expect(result).toMatchObject({ ok: true, filled: 2 });
+    const ans = dbMock.writesTo(schema.questionnaireResponses)[0]!;
+    expect(ans.kind).toBe("update");
+    expect(ans.arg("set")).toMatchObject({
+      responses: { base_vehicle: "Typed this year" },
+      completedAt: null,
+    });
+  });
+
+  it.each(["submitted", "under_review", "approved"])(
+    "refuses a %s registration and writes nothing",
+    async (status) => {
+      dbMock.queue(
+        [SOURCE],
+        [{ responses: PRIOR }],
+        [],
+        [{ id: "reg-2027", status, carriedForwardAt: null }],
+      );
+
+      expect((await carry()).ok).toBe(false);
+      expect(dbMock.queries.filter((q) => q.kind !== "select")).toHaveLength(0);
+    },
+  );
+
+  it("refuses a second carry", async () => {
+    dbMock.queue(
+      [SOURCE],
+      [{ responses: PRIOR }],
+      [],
+      [{ id: "reg-2027", status: "draft", carriedForwardAt: new Date() }],
+    );
+    expect(await carry()).toEqual({
+      ok: false,
+      error: "Last year's answers have already been brought across.",
+    });
+  });
+
+  it("loses a race honestly instead of overwriting", async () => {
+    // The compare-and-set UPDATE matched no row: an autosave or another carry
+    // moved the registration between the read and the write.
+    dbMock.queue(
+      [SOURCE],
+      [{ responses: PRIOR }],
+      [],
+      [{ id: "reg-2027", status: "draft", carriedForwardAt: null }],
+      [],
+      [],
+      [],
+    );
+    const result = await carry();
+    expect(result.ok).toBe(false);
+    expect(dbMock.writesTo(schema.questionnaireResponses)).toHaveLength(0);
+  });
+});
+
+describe("carryForwardProjectRegistration — an existing draft", () => {
+  // Regression: a carry used to insert every still-valid prior document on top
+  // of whatever this year's draft already held — no cap, no de-dupe — so the
+  // draft could end with 7+ rows, and the next save was refused by
+  // SafetyDocumentList.max(MAX_SAFETY_DOCUMENTS) until the lead deleted one.
+  const SOURCE = {
+    registrationId: "reg-2026",
+    editionId: EDITION_2026,
+    editionYear: 2026,
+    editionName: "AfrikaBurn 2026",
+    status: "approved",
+  };
+  const doc = (n: number) => ({
+    title: `Certificate ${n}`,
+    url: `https://blob.example/cert-${n}.pdf`,
+    expiresOn: "2027-12-31",
+    uploadedByUserId: "original-uploader",
+  });
+
+  function carry() {
+    return carryForwardProjectRegistration({
+      groupId: GROUP,
+      kind: "mutant_vehicle",
+      editionId: EDITION_2027,
+      editionYear: 2027,
+      editionEndDate: "2027-05-02",
+      editorUserId: USER,
+      editorEmail: "hatter@example.test",
+    });
+  }
+
+  function queueCarry(held: { url: string }[], carried: object[]) {
+    // source · prior answers · prior docs · [tx] existing reg (locked) ·
+    // current answers (locked) · held docs · registration CAS · answer update
+    dbMock.queue(
+      [SOURCE],
+      [{ responses: { base_vehicle: "1974 Land Rover" } }],
+      carried,
+      [{ id: "reg-2027", status: "draft", carriedForwardAt: null }],
+      [{ id: "resp-2027", responses: {} }],
+      held,
+      [{ id: "reg-2027" }],
+    );
+  }
+
+  it("never leaves the draft with more than MAX_SAFETY_DOCUMENTS", async () => {
+    const held = [1, 2, 3, 4, 5].map(doc);
+    queueCarry(held, [6, 7, 8].map(doc));
+
+    const result = await carry();
+
+    expect(result).toMatchObject({
+      ok: true,
+      documents: 1,
+      documentsSkipped: 2,
+    });
+    const inserted = dbMock
+      .writesTo(schema.registrationSafetyDocuments)[0]!
+      .arg("values") as { url: string }[];
+    expect(held.length + inserted.length).toBeLessThanOrEqual(
+      MAX_SAFETY_DOCUMENTS,
+    );
+    expect(inserted.map((d) => d.url)).toEqual([doc(6).url]);
+  });
+
+  it("does not duplicate a file this year's draft already holds", async () => {
+    queueCarry([doc(1)], [doc(1), doc(2)]);
+
+    const result = await carry();
+
+    expect(result).toMatchObject({
+      ok: true,
+      documents: 1,
+      documentsSkipped: 1,
+    });
+    const inserted = dbMock
+      .writesTo(schema.registrationSafetyDocuments)[0]!
+      .arg("values") as { url: string }[];
+    expect(inserted.map((d) => d.url)).toEqual([doc(2).url]);
+  });
+
+  it("locks the registration and the answer row before merging", async () => {
+    // The merge replaces the whole answer payload; without these row locks a
+    // co-lead's save committing between the read and the write was lost.
+    queueCarry([], []);
+
+    expect((await carry()).ok).toBe(true);
+
+    const txReads = dbMock.queriesOfKind("select").filter((q) => q.tx);
+    const regRead = txReads.find((q) =>
+      q.calls.some((c) => c.args.includes(schema.registrations)),
+    )!;
+    const answerRead = txReads.find((q) =>
+      q.calls.some((c) => c.args.includes(schema.questionnaireResponses)),
+    )!;
+    expect(regRead.arg("for")).toBe("update");
+    expect(answerRead.arg("for")).toBe("update");
+    // Registration first — the order a save writes them in, so no deadlock.
+    expect(txReads.indexOf(regRead)).toBeLessThan(txReads.indexOf(answerRead));
   });
 });
 

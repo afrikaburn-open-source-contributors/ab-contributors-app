@@ -20,6 +20,14 @@ updates:
     commit-message:
       prefix: "chore(repo)"
     groups:
+      # vitest and its plugins publish in lockstep and only work at the same
+      # major: @vitest/coverage-v8 5 on vitest 4 fails every coverage job
+      # (#88). Move the whole family in one PR. This group sits above
+      # minor-and-patch because a dependency joins the first group it matches.
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       minor-and-patch:
         update-types:
           - minor
@@ -27,11 +35,20 @@ updates:
     # `better-auth` is pinned to an exact version deliberately (SECURITY.md,
     # AGENTS.md pins list) — it has a track record of high-severity auth
     # advisories and every bump needs a manual security read-through before
-    # merge, not an automated one. `@radix-ui/react-slot` is pinned because a
-    # newer version breaks typecheck/build. Review both manually.
+    # merge, not an automated one. Its scoped plugins (`@better-auth/passkey`,
+    # `@better-auth/utils`) ship from the same monorepo and must move together
+    # with the core pin in one deliberate PR, never ahead of it inside a
+    # minor-and-patch group. `@radix-ui/react-slot` is pinned because a newer
+    # version breaks typecheck/build. Review all of these manually.
     ignore:
       - dependency-name: "better-auth"
+      - dependency-name: "@better-auth/*"
       - dependency-name: "@radix-ui/react-slot"
+      # @types/node must match the Node major we run (`.nvmrc`, CI
+      # setup-node, engines). A newer major lets typecheck accept APIs that
+      # do not exist at runtime (#87). Bump it by hand with the runtime.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"

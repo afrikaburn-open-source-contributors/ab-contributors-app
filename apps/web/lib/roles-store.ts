@@ -10,6 +10,7 @@ import {
   canDeleteRoleKind,
   canRenameRoleKind,
   enforceKindPermissions,
+  holdsCaptainRole,
   isInReviewStatus,
   isRegisteredStatus,
   isValidRoleName,
@@ -17,14 +18,15 @@ import {
   officerAcceptedNotification,
   officerAssignmentRequestNotification,
   officerRequirements,
+  officerTriggersFromRegistration,
   officerSlotFilled,
   outstandingOfficers,
   roleGrantsElevatedPrivileges,
-  soundLevelFromValue,
   PROJECT_ROLE_CAP,
   roleCapReached,
   roleNameConflicts,
   type OfficerRequirement,
+  type OfficerTriggerInput,
   type OutstandingOfficers,
 } from "@quagga/core";
 import type {
@@ -35,6 +37,7 @@ import type {
   RoleAssignmentConsent,
   RoleColor,
 } from "@quagga/types";
+import { activeMembership, formerMembership } from "@quagga/db";
 import { db, schema, withTransaction } from "./db";
 import { insertNotifications } from "./notifications";
 
@@ -182,6 +185,10 @@ export interface RoleAssignmentRow {
  */
 export async function getRoleAssignments(
   groupId: string,
+  /** Whose assignments: the camp's current members (default — every
+   * decision and count), or its FORMER members, whose roles held are history
+   * the "Former members" roster shows (CDB-036). */
+  status: "current" | "former" = "current",
 ): Promise<Map<string, RoleAssignmentRow[]>> {
   const rows = await db()
     .select({
@@ -195,7 +202,12 @@ export async function getRoleAssignments(
       schema.memberships,
       eq(schema.memberships.id, schema.memberRoleAssignments.membershipId),
     )
-    .where(eq(schema.memberships.groupId, groupId));
+    .where(
+      and(
+        eq(schema.memberships.groupId, groupId),
+        status === "former" ? formerMembership() : activeMembership(),
+      ),
+    );
   const map = new Map<string, RoleAssignmentRow[]>();
   for (const r of rows) {
     const list = map.get(r.membershipId) ?? [];
@@ -410,6 +422,7 @@ export async function setMemberRoles(
       and(
         eq(schema.memberships.id, membershipId),
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -536,6 +549,7 @@ export async function assignOfficer(
       and(
         eq(schema.memberships.id, membershipId),
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -574,7 +588,7 @@ export async function assignOfficer(
     const [m] = await db()
       .select({ userId: schema.memberships.userId })
       .from(schema.memberships)
-      .where(eq(schema.memberships.id, membershipId))
+      .where(and(eq(schema.memberships.id, membershipId), activeMembership()))
       .limit(1);
     const camp = await campNameAndSlug(groupId);
     if (m && camp) {
@@ -628,6 +642,7 @@ export async function unassignOfficer(
       and(
         eq(schema.memberships.id, membershipId),
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -700,6 +715,7 @@ export async function pendingOfficerConsents(
     .where(
       and(
         eq(schema.memberships.userId, userId),
+        activeMembership(),
         inArray(schema.memberRoleAssignments.consentStatus, [
           "pending",
           "accepted",
@@ -743,6 +759,7 @@ export async function respondToOfficer(
       and(
         eq(schema.memberships.userId, userId),
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -858,6 +875,9 @@ export async function respondToOfficer(
 export interface ViewerPermissionMembership {
   structuralRole: MembershipRole;
   rolePermissions: ProjectPermissions[];
+  /** Holds the camp's Captain role (its KIND, accepted consent). Read by the
+   * member-notes export (@quagga/core `canExportMemberNotes`); absent = no. */
+  holdsCaptainRole?: boolean;
 }
 
 /**
@@ -877,6 +897,7 @@ export async function getMemberPermissions(
       and(
         eq(schema.memberships.userId, userId),
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
       ),
     )
     .limit(1);
@@ -898,14 +919,32 @@ export async function getMemberPermissions(
   const heldIds = new Set(held.map((h) => h.projectRoleId));
 
   const rolePermissions: ProjectPermissions[] = [];
-  // Baseline is held by everyone (derived — no stored assignment).
-  if (baseline) rolePermissions.push(baseline.permissions);
+  // Baseline is held by everyone (derived — no stored assignment). Read
+  // through the kind rule too, as writes are (`setRolePermissions`): a
+  // baseline row stored with `member_notes` (before the rule existed, or by a
+  // direct write) must not open the camp's private notes to every member
+  // (docs/specifications/16-member-notes-and-duplicate-hints.md).
+  if (baseline)
+    rolePermissions.push(
+      enforceKindPermissions(baseline.kind, baseline.permissions),
+    );
   for (const r of roles) {
     if (r.kind === "baseline") continue;
-    if (heldIds.has(r.id)) rolePermissions.push(r.permissions);
+    // Read through the kind rule, not just written through it: a captain row
+    // stored before a privilege existed (post_announcements, epic #56) must
+    // still resolve to every privilege, because "captains can do everything"
+    // is a property of the kind, not of whatever JSON was saved last.
+    if (heldIds.has(r.id))
+      rolePermissions.push(enforceKindPermissions(r.kind, r.permissions));
   }
 
-  return { structuralRole: m.role, rolePermissions };
+  return {
+    structuralRole: m.role,
+    rolePermissions,
+    holdsCaptainRole: holdsCaptainRole(
+      roles.filter((r) => heldIds.has(r.id)).map((r) => r.kind),
+    ),
+  };
 }
 
 /** The baseline role id for a group (the "everyone" audience), or null. */
@@ -938,6 +977,9 @@ export interface OfficerStatus {
   isRegisteredOrInFlight: boolean;
   outstanding: OutstandingOfficers;
   officers: OfficerRoleView[];
+  /** The registration signals the requirements were read from — the
+   * section 4 gates and the sound level. */
+  triggers: OfficerTriggerInput;
 }
 
 /**
@@ -953,6 +995,9 @@ export async function getOfficerStatus(
     .select({
       status: schema.registrations.status,
       sound: schema.registrations.s5AmplifiedMusic,
+      hasGenerator: schema.registrations.s4HasGenerator,
+      hasFire: schema.registrations.s4HasFire,
+      hasGasOrFuel: schema.registrations.s4HasGasOrFuel,
     })
     .from(schema.registrations)
     .where(
@@ -981,15 +1026,17 @@ export async function getOfficerStatus(
   const isRegisteredOrInFlight =
     isRegisteredStatus(status) || isInReviewStatus(status);
 
-  const triggers = {
-    soundLevel: soundLevelFromValue(registration?.sound),
-    // No dedicated generator/open-flame/fuel columns exist in the frozen
-    // registration schema, so these default false; the pure trigger logic still
-    // supports them for when those fields land.
-    hasGenerators: false,
-    hasOpenFlame: false,
-    hasFuelStorage: false,
-  };
+  // The section 4 gates (docs/specifications/17-registration-power-fire-gas-water.md §"Officer status:
+  // real values instead of false"), mapped by core — the same mapping the org
+  // status board uses. No requirement changes (`officerRequirements` ignores
+  // the three), but the surface stops asserting "no generator, no fire, no
+  // fuel" untruthfully.
+  const triggers: OfficerTriggerInput = officerTriggersFromRegistration({
+    soundRaw: registration?.sound,
+    hasGenerator: registration?.hasGenerator,
+    hasFire: registration?.hasFire,
+    hasGasOrFuel: registration?.hasGasOrFuel,
+  });
   const requirements = officerRequirements(triggers);
 
   const roles = (await listRoles(groupId)).filter(
@@ -1028,7 +1075,7 @@ export async function getOfficerStatus(
     assignedKeys,
   });
 
-  return { isRegisteredOrInFlight, outstanding, officers };
+  return { isRegisteredOrInFlight, outstanding, officers, triggers };
 }
 
 /** Membership ids in a group that hold ANY of the given role ids (ACCEPTED). */
@@ -1047,6 +1094,7 @@ export async function membershipIdsWithRoles(
     .where(
       and(
         eq(schema.memberships.groupId, groupId),
+        activeMembership(),
         eq(schema.memberRoleAssignments.consentStatus, "accepted"),
         inArray(schema.memberRoleAssignments.projectRoleId, [...roleIds]),
       ),

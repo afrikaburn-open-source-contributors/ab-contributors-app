@@ -1,6 +1,12 @@
 import { notFound } from "next/navigation";
 import { Check, ExternalLink, X } from "lucide-react";
-import { orgCanInDomain, orgCapabilityRefusal } from "@quagga/core";
+import {
+  formatPlotSize,
+  SAFETY_DOCUMENT_VALIDITY_LABELS,
+  legacyWapAsk,
+  orgCanInDomain,
+  orgCapabilityRefusal,
+} from "@quagga/core";
 import {
   SECTION_KEYS,
   SECTION_LABELS,
@@ -29,6 +35,7 @@ import {
 import {
   asProjectKind,
   getProjectRegistrationAnswers,
+  getReviewSafetyDocuments,
 } from "@/lib/project-registration";
 import {
   ARTWORK_POWER_LABELS,
@@ -52,9 +59,47 @@ import {
   CardTitle,
 } from "@quagga/ui/components/card";
 import { PlacementPanel } from "@/components/registration/placement-panel";
-import { CarryForwardComparison } from "@/components/registration/carry-forward-comparison";
+import { LayoutSnapshotView } from "@/components/registration/layout-snapshot";
+import {
+  getLayoutSnapshotForReview,
+  type LayoutSnapshotForReview,
+} from "@/lib/layout-snapshot";
+import { RegistrationChanges } from "@quagga/ui/components/registration-changes";
 import { SupplierStandingBadge } from "@/components/status-badges";
 import { yesNo, type FieldSpec } from "@/components/field-list";
+import { Badge } from "@quagga/ui/components/badge";
+import { AlertTriangle } from "lucide-react";
+import { getSavedGasFuelForReview } from "@/lib/gas-fuel";
+import {
+  placeSafetyReviewFields,
+  safetyReviewFields,
+  type SafetyReviewField,
+} from "@/lib/registration-safety-review";
+
+/** A safety field as the review's field list renders it: the Fuel depot
+ * chip above its line. */
+function toFieldSpec(f: SafetyReviewField): FieldSpec {
+  if (!f.chip) return { label: f.label, value: f.value, wide: f.wide };
+  return {
+    label: f.label,
+    wide: f.wide,
+    value: (
+      <span className="flex flex-col items-start gap-1">
+        <Badge
+          variant={f.chip.tone === "warning" ? "warning" : "success"}
+          // "Over the limit", sentence case (source canvas frame LN9Ap).
+          className="normal-case tracking-normal"
+        >
+          {f.chip.tone === "warning" && (
+            <AlertTriangle className="h-3 w-3" aria-hidden />
+          )}
+          {f.chip.text}
+        </Badge>
+        <span>{f.value}</span>
+      </span>
+    ),
+  };
+}
 import {
   RegistrationReview,
   type ReviewSectionView,
@@ -69,6 +114,7 @@ const OPERATING_HOURS_LABELS: Record<string, string> = {
   late_night: "Late night",
 };
 
+/** One registration's review page in the console, section by section. */
 export default async function RegistrationDetailPage({
   params,
 }: {
@@ -128,7 +174,16 @@ export default async function RegistrationDetailPage({
         detail.edition.id,
       );
 
+    // Safety documents: decided per viewer INSIDE the loader (null = withheld).
+    const safetyDocuments = await getReviewSafetyDocuments(
+      registration.id,
+      actor,
+      new Date().toISOString().slice(0, 10),
+    );
+
     const view: ProjectRegistrationView = {
+      workAccessPasses: registration.s4WorkAccessPasses,
+      safetyDocuments,
       contactEmail: registration.s1ContactEmail,
       areaDimensions: registration.s4AreaDimensions,
       imageUrls: registration.s4LayoutUploadUrls,
@@ -181,15 +236,35 @@ export default async function RegistrationDetailPage({
   // Placement and payment share the decision capability (both are the
   // registrations domain), so they reuse `decisionRefusal` rather than resolving
   // the same question a third time.
-  const [placement, comparison] = await Promise.all([
+  const [placement, comparison, layoutSnapshot, gasFuel] = await Promise.all([
     getPlacementContext({
       registrationId: registration.id,
       editionId: detail.edition.id,
       campName: detail.group.name,
     }),
     getReviewComparison(registration, detail.edition.year),
+    // The camp layout pinned at submit (docs/specifications/12-camp-layout-editor.md):
+    // section 4, under the section's own review thread. Never the
+    // working document, never its warnings.
+    getLayoutSnapshotForReview(registration.id, detail.edition.year, actor),
+    // The camp's SAVED gas & fuel record, read live (docs/specifications/17-registration-power-fire-gas-water.md
+    // §"Org review": a camp record, not part of the submission). Drafts never.
+    getSavedGasFuelForReview(registration.id, actor),
   ]);
-  const fieldsBySection = buildSectionFields(detail, OPERATING_HOURS_LABELS);
+  const safetyFields = safetyReviewFields({
+    registration,
+    edition: detail.edition,
+    // Extinguishers and Structures from the PINNED snapshot only.
+    pinnedLayout: layoutSnapshot?.document ?? null,
+    gasFuel,
+    wranglerAssigned: Boolean(wrangler?.wranglerUserId),
+  });
+  const fieldsBySection = buildSectionFields(
+    detail,
+    OPERATING_HOURS_LABELS,
+    layoutSnapshot,
+    safetyFields.map(toFieldSpec),
+  );
   const sections: ReviewSectionView[] = SECTION_KEYS.map((key) => ({
     key,
     label: SECTION_LABELS[key],
@@ -227,10 +302,12 @@ export default async function RegistrationDetailPage({
       wranglerRefusal={wranglerRefusal}
       comparison={
         comparison ? (
-          <CarryForwardComparison
+          <RegistrationChanges
             priorYear={comparison.priorYear}
             currentYear={comparison.currentYear}
             changes={comparison.changes}
+            basis={comparison.basis}
+            audience="reviewer"
           />
         ) : null
       }
@@ -335,6 +412,51 @@ function renderProjectField(field: ProjectField): FieldSpec {
         ),
       };
     }
+    case "documents":
+      return {
+        label: field.label,
+        wide: field.wide,
+        value:
+          value.docs === null ? (
+            <span className="text-muted-foreground">
+              Withheld — safety documents are visible to staff who read personal
+              information for registrations.
+            </span>
+          ) : value.docs.length > 0 ? (
+            <span className="flex flex-col gap-1.5">
+              {value.docs.map((doc, i) => (
+                <span
+                  key={`${doc.url}-${i}`}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <a
+                    href={doc.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-accent hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    {doc.title}
+                  </a>
+                  <span className="text-xs text-muted-foreground">
+                    expires {doc.expiresOn} ·{" "}
+                    <span
+                      className={
+                        doc.validity === "valid"
+                          ? undefined
+                          : "font-medium text-destructive"
+                      }
+                    >
+                      {SAFETY_DOCUMENT_VALIDITY_LABELS[doc.validity]}
+                    </span>
+                  </span>
+                </span>
+              ))}
+            </span>
+          ) : (
+            "—"
+          ),
+      };
     case "power":
       return {
         label: field.label,
@@ -347,11 +469,16 @@ function renderProjectField(field: ProjectField): FieldSpec {
   }
 }
 
+/** The read-only fields each review section shows, Section 4's pinned layout
+ * included. */
 function buildSectionFields(
   detail: RegistrationDetail,
   hoursLabels: Record<string, string>,
+  layoutSnapshot: LayoutSnapshotForReview | null,
+  safetyFields: FieldSpec[],
 ): Record<(typeof SECTION_KEYS)[number], FieldSpec[]> {
   const r = detail.registration;
+  const safety = placeSafetyReviewFields(safetyFields);
   const layoutLinks =
     r.s4LayoutUploadUrls.length > 0 ? (
       <span className="flex flex-col gap-1">
@@ -434,9 +561,38 @@ function buildSectionFields(
     ],
     size_logistics: [
       { label: "Expected population", value: r.s4ExpectedPopulation ?? "—" },
+      ...safety.besidePopulation,
       { label: "First arrival", value: formatDate(r.s4FirstArrivalDate) },
-      { label: "Work access passes", value: r.s4WorkAccessPasses ?? "—" },
+      // The OLD form's count only, and only when one was given (docs/specifications/09-work-access-pass-requests.md,
+      // "The old registration-form field") — the requests live in the Passes tab.
+      ...(legacyWapAsk(r.s4WorkAccessPasses) !== null
+        ? [
+            {
+              label: "Work access passes",
+              value: `Asked at registration: ${legacyWapAsk(r.s4WorkAccessPasses)}`,
+            },
+          ]
+        : []),
       { label: "Area dimensions", value: r.s4AreaDimensions },
+      ...safety.afterSize,
+      ...(layoutSnapshot
+        ? [
+            {
+              label: "Plot (from the layout)",
+              value: formatPlotSize(layoutSnapshot.summary),
+            },
+            {
+              label: "Layout",
+              value: (
+                <LayoutSnapshotView
+                  snapshot={layoutSnapshot}
+                  editionYear={detail.edition.year}
+                />
+              ),
+              wide: true,
+            },
+          ]
+        : []),
       { label: "Layout uploads", value: layoutLinks, wide: true },
     ],
     sound_placement: [
