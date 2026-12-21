@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, inArray, isNotNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
 import {
   ID_RETENTION_GRACE_DAYS,
   buildIdPurgePatch,
@@ -165,6 +165,15 @@ export async function sweepExpiredIdDocuments(
             or(
               isNotNull(schema.burnerBios.saIdEncrypted),
               isNotNull(schema.burnerBios.passportEncrypted),
+            ),
+            // Re-checked at write time: an edition made active after the read
+            // above must still never be purged (Spec 07).
+            notInArray(
+              schema.burnerBios.editionId,
+              tx
+                .select({ id: schema.editions.id })
+                .from(schema.editions)
+                .where(eq(schema.editions.isActive, true)),
             ),
           ),
         )

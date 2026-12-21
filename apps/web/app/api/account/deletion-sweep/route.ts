@@ -35,7 +35,7 @@ const DISABLED_MESSAGE =
 async function runSweep(): Promise<NextResponse> {
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
-      { ok: false, job: "account.deletion_sweep", status: "no_database" },
+      { ok: false, job: JOB, status: "no_database" },
       { status: 503 },
     );
   }
@@ -63,7 +63,7 @@ async function runSweep(): Promise<NextResponse> {
   return NextResponse.json(
     {
       ok: failed.length === 0,
-      job: "account.deletion_sweep",
+      job: JOB,
       processed: results.length,
       sanitized: results.filter((r) => r.ok).length,
       failed,

@@ -10,6 +10,7 @@ import { NextRequest, type NextResponse } from "next/server";
 const stubs = vi.hoisted(() => ({
   runs: 0,
   fail: false,
+  throws: false,
 }));
 
 vi.mock("@/lib/messages-store", () => ({
@@ -23,6 +24,7 @@ vi.mock("@/lib/messages-store", () => ({
 vi.mock("@/lib/id-retention-sweep", () => ({
   sweepExpiredIdDocuments: async () => {
     stubs.runs += 1;
+    if (stubs.throws) throw new Error("db down");
     return stubs.fail
       ? {
           identified: 2,
@@ -76,6 +78,7 @@ const CRON = "cron-secret-value";
 beforeEach(() => {
   stubs.runs = 0;
   stubs.fail = false;
+  stubs.throws = false;
   process.env.DATABASE_URL = "postgres://test";
   process.env.ACCOUNT_SWEEP_SECRET = SECRET;
   process.env.CRON_SECRET = CRON;
@@ -166,5 +169,30 @@ describe.each(routes)("$name route", ({ path, GET, POST }) => {
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ status: "no_database" });
     expect(stubs.runs).toBe(0);
+  });
+});
+
+describe("id-retention purge, when its reads throw", () => {
+  const { POST, path } = routes[0]!;
+  const request = (method: "POST", token: string) =>
+    new NextRequest(`http://localhost${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+  it("answers 500 failed with its job name, not a bare error", async () => {
+    stubs.throws = true;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(request("POST", SECRET));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      ok: false,
+      job: "bio.id_retention_purge",
+      status: "failed",
+    });
+    expect(errors).toHaveBeenCalledWith(
+      expect.stringContaining("[id-retention-sweep] failed: db down"),
+    );
+    errors.mockRestore();
   });
 });

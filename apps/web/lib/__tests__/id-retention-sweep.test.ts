@@ -54,8 +54,13 @@ describe("the purge and its audit row cannot be split apart", () => {
     expect(start, "the sweep still wraps its writes in a transaction").toBeGreaterThan(-1);
     const body = source.slice(start, source.indexOf("\n    });", start));
 
-    expect(body).toContain("tx\n        .update(schema.burnerBios)");
-    expect(body).toContain("tx.insert(schema.auditEvents)");
+    expect(body).toMatch(/\btx\s*\.update\(schema\.burnerBios\)/);
+    expect(body).toMatch(/\btx\s*\.insert\(schema\.auditEvents\)/);
+    // The active edition is re-checked in the UPDATE itself, so an edition
+    // made active after the read is still never purged (Spec 07).
+    expect(body).toMatch(
+      /notInArray\(\s*schema\.burnerBios\.editionId,\s*tx\s*\.select\(\{ id: schema\.editions\.id \}\)\s*\.from\(schema\.editions\)\s*\.where\(eq\(schema\.editions\.isActive, true\)\)/,
+    );
     // The failure mode this exists for: a `db()` call inside the callback.
     expect(body, "a db() call inside the transaction escapes the rollback").not.toMatch(
       /\bdb\(\)/,

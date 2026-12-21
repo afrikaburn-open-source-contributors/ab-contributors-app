@@ -41,7 +41,20 @@ async function runPurge(): Promise<NextResponse> {
     );
   }
 
-  const result = await sweepExpiredIdDocuments();
+  let result: Awaited<ReturnType<typeof sweepExpiredIdDocuments>>;
+  try {
+    result = await sweepExpiredIdDocuments();
+  } catch (err) {
+    // The editions or bios read failed before any write: nothing was erased,
+    // and that must not look like a run either.
+    console.error(
+      `[id-retention-sweep] failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return NextResponse.json(
+      { ok: false, job: JOB, status: "failed" },
+      { status: 500 },
+    );
+  }
 
   // A FAILED PURGE IS NOT A SUCCESSFUL RUN — same reasoning as the deletion
   // sweeper. Identity documents that should have been erased and were not is
