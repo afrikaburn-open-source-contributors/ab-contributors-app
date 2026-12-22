@@ -44,6 +44,7 @@ export type AuthEmailKind =
   | "verify"
   | "change-email"
   | "password-reset-completed"
+  | "password-removed"
   | "deletion-cancelled";
 
 export interface AuthEmailInput {
@@ -87,6 +88,18 @@ function buildAuthEmail(input: AuthEmailInput): AuthEmailBody {
       });
     case "password-reset-completed":
       return passwordResetCompletedEmail({ when: new Date() });
+    case "password-removed":
+      return {
+        subject: "Choose a new AfrikaBurn password",
+        text:
+          "Your email address is confirmed.\n\n" +
+          "You opened the link in a different browser from the one used to " +
+          "sign up. To keep your account safe, we removed the password that " +
+          "was set at sign-up.\n\n" +
+          "To choose a new one, go to the sign-in page and select " +
+          '"Forgot password".' +
+          SIGN_OFF,
+      };
     case "deletion-cancelled":
       // Sent by the session-create hook when signing in rescued a pending
       // deletion — the confirmation that the promise was actually kept.

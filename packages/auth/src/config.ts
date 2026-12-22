@@ -18,6 +18,11 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@quagga/core";
 import { sendAuthEmail } from "./email";
 import { isReauth } from "./reauth";
 import {
+  hasSignUpProof,
+  removeUnprovenWaysIn,
+  signUpProofAfterHook,
+} from "./sign-up-proof";
+import {
   AUTH_RP_NAME,
   AUTH_SESSION,
   authConfigWarnings,
@@ -43,6 +48,8 @@ import {
 const PLACEHOLDER_SECRET =
   "quagga-build-placeholder-better-auth-secret-0000000000";
 
+const COOKIE_PREFIX = "quagga";
+
 /**
  * Assemble the betterAuth() options from an env bag. Pure aside from binding the
  * Drizzle adapter to a fresh HTTP DB client (no connection is opened until a
@@ -55,10 +62,11 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
   const passkeyRpID = resolvePasskeyRpID(env);
   const passkeyOrigins = resolvePasskeyOrigins(env);
   const useSecureCookies = resolveUseSecureCookies(env);
+  const secret = env.BETTER_AUTH_SECRET ?? PLACEHOLDER_SECRET;
 
   return {
     appName: "AfrikaBurn Contributors",
-    secret: env.BETTER_AUTH_SECRET ?? PLACEHOLDER_SECRET,
+    secret,
     ...(baseURL ? { baseURL } : {}),
     // Absolute origins only — never a wildcard (the trustedOrigins ATO class).
     trustedOrigins: resolveTrustedOrigins(env),
@@ -112,7 +120,24 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
       sendVerificationEmail: async ({ user, url }) => {
         await sendAuthEmail(env, { to: user.email, kind: "verify", url });
       },
+      // Runs before the email is marked confirmed and before the auto sign-in.
+      // A throw leaves the email unconfirmed. See ./sign-up-proof.
+      beforeEmailVerification: async (
+        user: { id: string; email: string },
+        request?: Request,
+      ) => {
+        if (hasSignUpProof(request, user.id, secret, COOKIE_PREFIX)) return;
+        const { hadPassword } = await removeUnprovenWaysIn(user.id);
+        if (hadPassword) {
+          await sendAuthEmail(env, {
+            to: user.email,
+            kind: "password-removed",
+          });
+        }
+      },
     },
+
+    hooks: { after: signUpProofAfterHook },
 
     // CHANGE-EMAIL IS OFF AT THE PROVIDER, deliberately.
     //
@@ -255,7 +280,7 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
     ],
 
     advanced: {
-      cookiePrefix: "quagga",
+      cookiePrefix: COOKIE_PREFIX,
       // Keyed off the ORIGIN, not NODE_ENV — a production build served over
       // http (how E2E runs locally) must not emit __Secure- cookies the browser
       // will drop. Only an explicit http:// base URL turns this off.
