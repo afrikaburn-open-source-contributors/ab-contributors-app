@@ -16,6 +16,15 @@
 // and the removal is a security event. If the removal fails, the caller
 // throws, so the email stays unconfirmed.
 //
+// THE PASSWORD. On the verification-link path the password is removed too
+// when the account shows it was in use before the email was confirmed (any
+// of the above was attached, or anyone was signed in). Whoever set that
+// password is exactly who we cannot vouch for. A password reset needs no
+// such step, because it has just replaced the password with the owner's.
+// A password-only account with nobody signed in keeps its password: that is
+// what every ordinary email sign-up looks like when its link is clicked,
+// because sign-up does not sign anyone in while confirmation is required.
+//
 // Proving it from INSIDE (a valid session whose user is this same user — the
 // usual "signed up with AfrikaBurn, clicked the link in the same browser")
 // keeps everything: only the person signed in to that account could do that.
@@ -35,7 +44,13 @@ export interface RemovedWaysIn {
   passkeys: number;
   twoFactor: boolean;
   sessions: number;
+  /** The account's password (its `credential` row) was removed. */
+  password: boolean;
 }
+
+/** How the owner proved the email. Decides whether the password can stay:
+ * a reset has just replaced it, a verification link has not. */
+export type ProofPath = "verify" | "reset";
 
 export interface ReclaimDeps {
   /** True when `request` carries a valid (database-checked) session whose
@@ -45,8 +60,9 @@ export interface ReclaimDeps {
     authUserId: string,
   ) => Promise<boolean>;
   /** Remove every AfrikaBurn connection, passkey and two-factor row, and end
-   * every session. MUST throw if any part fails. */
-  removeWaysIn: (authUserId: string) => Promise<RemovedWaysIn>;
+   * every session. On the `verify` path, also remove the password when any
+   * of that was there. MUST throw if any part fails. */
+  removeWaysIn: (authUserId: string, path: ProofPath) => Promise<RemovedWaysIn>;
   /** Record `account_reclaimed`. Resolves false if it could not be written. */
   record: (
     request: Request | undefined,
@@ -73,7 +89,8 @@ export function removedAnything(removed: RemovedWaysIn): boolean {
   return (
     removed.afrikaburnConnections > 0 ||
     removed.passkeys > 0 ||
-    removed.twoFactor
+    removed.twoFactor ||
+    removed.password
   );
 }
 
@@ -102,12 +119,13 @@ export class ReclaimError extends Error {
 export async function reclaimIfOutside(
   user: ReclaimUser,
   request: Request | undefined,
+  path: ProofPath,
   deps: ReclaimDeps,
 ): Promise<ReclaimOutcome> {
   if (user.emailVerified) return "already-confirmed";
   if (await deps.isInsideAccount(request, user.id)) return "inside";
 
-  const removed = await deps.removeWaysIn(user.id);
+  const removed = await deps.removeWaysIn(user.id, path);
   if (!removedAnything(removed)) return "nothing-attached";
 
   if (!(await deps.record(request, user.id, user.email))) {

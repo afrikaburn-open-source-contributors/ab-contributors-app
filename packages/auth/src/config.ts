@@ -121,10 +121,11 @@ export function buildAuthOptions(
         email,
         "account_reclaimed",
       ),
-    notify: async (email) => {
+    notify: async (email, removed) => {
       const sent = await sendAuthEmail(env, {
         to: email,
         kind: "account-reclaimed",
+        passwordRemoved: removed.password,
       });
       // Without a provider the notice is console-logged, which only happens
       // on a local Keycloak run (resolveAfrikaBurnOidc refuses otherwise).
@@ -188,6 +189,7 @@ export function buildAuthOptions(
                 emailVerified: Boolean(user.emailVerified),
               },
               request,
+              "reset",
               reclaimDeps,
             );
           } catch (err) {
@@ -222,7 +224,7 @@ export function buildAuthOptions(
               user: { id: string; email: string; emailVerified: boolean },
               request?: Request,
             ) => {
-              await reclaimIfOutside(user, request, reclaimDeps);
+              await reclaimIfOutside(user, request, "verify", reclaimDeps);
             },
           }
         : {}),

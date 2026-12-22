@@ -6,14 +6,25 @@ import { createHttpDb, schema } from "@quagga/db";
 import { isSanitized } from "@quagga/core";
 import type { SecurityEventLogKind } from "@quagga/types";
 import { AFRIKABURN_PROVIDER_ID } from "./env";
-import type { RemovedWaysIn } from "./afrikaburn-reclaim";
+import type { ProofPath, RemovedWaysIn } from "./afrikaburn-reclaim";
+
+/** Better Auth's provider id for the email + password sign-in. */
+const CREDENTIAL_PROVIDER_ID = "credential";
 
 /**
  * Remove every way in a pre-claimer could have added, and end every session.
  * Sequential (the neon-http driver has no transactions); any failed statement
  * throws, and the caller treats a throw as "the take-back did not happen".
+ *
+ * On the `verify` path the password goes too, once anything else was found
+ * (see afrikaburn-reclaim.ts §THE PASSWORD). Never on `reset`: Better Auth
+ * runs the reset hook AFTER writing the new password, so deleting the
+ * credential row there would delete the owner's own new password.
  */
-export async function removeWaysIn(authUserId: string): Promise<RemovedWaysIn> {
+export async function removeWaysIn(
+  authUserId: string,
+  path: ProofPath,
+): Promise<RemovedWaysIn> {
   const db = createHttpDb();
   const connections = await db
     .delete(schema.account)
@@ -53,11 +64,31 @@ export async function removeWaysIn(authUserId: string): Promise<RemovedWaysIn> {
   await db
     .delete(schema.verification)
     .where(like(schema.verification.value, pendingLinkPattern(authUserId)));
+  const twoFactor = twoFactorRows.length > 0 || flag?.enabled === true;
+  const inUse =
+    connections.length > 0 ||
+    passkeys.length > 0 ||
+    twoFactor ||
+    sessions.length > 0;
+  let password = false;
+  if (path === "verify" && inUse) {
+    const credentials = await db
+      .delete(schema.account)
+      .where(
+        and(
+          eq(schema.account.userId, authUserId),
+          eq(schema.account.providerId, CREDENTIAL_PROVIDER_ID),
+        ),
+      )
+      .returning({ id: schema.account.id });
+    password = credentials.length > 0;
+  }
   return {
     afrikaburnConnections: connections.length,
     passkeys: passkeys.length,
-    twoFactor: twoFactorRows.length > 0 || flag?.enabled === true,
+    twoFactor,
     sessions: sessions.length,
+    password,
   };
 }
 

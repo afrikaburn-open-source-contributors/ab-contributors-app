@@ -1,12 +1,12 @@
 # Sign in with AfrikaBurn (TMI Identity)
 
-| Field                  | Value |
-| ---------------------- | ----- |
-| **Category**           | Security |
-| **Doc status**         | `in review`: a proposal open for objections. It MUST NOT move to `approved` until every item under [Before approval](#before-approval) is closed |
-| **Normative language** | RFC 2119 / RFC 8174 applies |
-| **Requirement IDs**    | `SEC-024` (sign in with an existing AfrikaBurn identity). Touches `SEC-013` (POPIA), `SEC-014` (encryption), `SEC-015` (MFA), `SEC-016` (audit logs). Prepares for `SEC-025`, which a later Spec covers |
-| **Owner / Updated**    | Repo maintainers, 2026-12-14 (revised after a security review of the plan, and again after PR review) |
+| Field                  | Value                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Category**           | Security                                                                                                                                                                                                                                                                                                                                      |
+| **Doc status**         | `in review`: a proposal open for objections. It MUST NOT move to `approved` until every item under [Before approval](#before-approval) is closed                                                                                                                                                                                              |
+| **Normative language** | RFC 2119 / RFC 8174 applies                                                                                                                                                                                                                                                                                                                   |
+| **Requirement IDs**    | `SEC-024` (sign in with an existing AfrikaBurn identity). Touches `SEC-013` (POPIA), `SEC-014` (encryption), `SEC-015` (MFA), `SEC-016` (audit logs). Prepares for `SEC-025`, which a later Spec covers                                                                                                                                       |
+| **Owner / Updated**    | Repo maintainers, 2026-12-14 (revised after a security review of the plan, and again after PR review)                                                                                                                                                                                                                                         |
 | **Depends on**         | [Decision 019](../requirements/decisions-record/decision-019-accepted-unified-login-with-afrikaburn-identity.md) (`accepted`); [Decision 002](../requirements/decisions-record/decision-002-proposed-architecture-integration-strategy-open-pending-org-feedback.md) (`proposed`, waiting on AfrikaBurn IT); a client issued by AfrikaBurn IT |
 
 ## Purpose
@@ -41,7 +41,7 @@ account it creates fit to be trusted by those apps later.
 - Sessions, 2FA, passkeys, the deletion grace period and the sanitized
   tombstone all keep their current behaviour.
 
-Whether AfrikaBurn should later become the *only* way in is a separate
+Whether AfrikaBurn should later become the _only_ way in is a separate
 decision. This Spec does not make it.
 
 ### The one rule behind most of this Spec
@@ -101,12 +101,12 @@ question 3.
   unconfirmed, every such case is refused.
 - The person MUST land on our own page with a plain message, not on the
   library's default error page. The wording depends on the case:
-  - Existing account with a confirmed email: *"You already have an account
+  - Existing account with a confirmed email: _"You already have an account
     with this email. Sign in the way you usually do, then connect AfrikaBurn
-    from Account → Sign-in methods."*
-  - Existing account with an unconfirmed email: *"There is an unconfirmed
+    from Account → Sign-in methods."_
+  - Existing account with an unconfirmed email: _"There is an unconfirmed
     account with this email. Check your inbox for our confirmation email, or
-    reset your password."*
+    reset your password."_
   - Other failures (expired attempt, AfrikaBurn already connected to a
     different account, missing name): one plain message each.
   - No account is created or changed in any of these cases.
@@ -144,9 +144,18 @@ question 3.
     password reset) **outside a signed-in session of that same account**
     MUST count as the owner taking the account back. Before the email is
     marked confirmed, every way in that the other person could have added
-    MUST be removed: every AfrikaBurn connection, every passkey, and
+    MUST be removed: every AfrikaBurn connection, every passkey,
     two-factor sign-in (they could turn it on to lock the owner out of
-    password sign-in). Every session on the account MUST end. The owner MUST be told by email,
+    password sign-in), and any AfrikaBurn connection still waiting to
+    finish. Every session on the account MUST end. On the verification-link
+    path the password MUST be removed too whenever the account was in use
+    before confirmation (any of the above was attached, or anyone was
+    signed in), because whoever set that password is the person we cannot
+    vouch for. A password reset needs no such step: it has just replaced
+    the password with the owner's. A password-only account that nobody is
+    signed in to keeps its password, because that is what every ordinary
+    email sign-up looks like when its link is opened (sign-up signs nobody
+    in while confirmation is required). The owner MUST be told by email,
     and the removal MUST be recorded as a security event (`SEC-016`). If
     any of this fails, the email MUST NOT be confirmed. This removal
     overrides the last-method rule: the verification link signs the owner
@@ -196,8 +205,8 @@ not apply to AfrikaBurn passwords either.
 
 - An account with two-factor sign-in turned on MUST NOT be able to sign in
   with AfrikaBurn, and MUST NOT be able to connect it. The person sees:
-  *"Your account uses two-factor sign-in. Sign in with your password and
-  code."*
+  _"Your account uses two-factor sign-in. Sign in with your password and
+  code."_
 - This rule stays until IT tells us what MFA it enforces (question 6). It is
   then reviewed and recorded in an amendment to this Spec.
 
@@ -347,11 +356,11 @@ database or admin console. Only the published OIDC interface is used.
 New environment variables, set in all three Vercel projects, never committed,
 with the secret delivered privately by IT:
 
-| Variable | Notes |
-| --- | --- |
-| `AFRIKABURN_OIDC_ISSUER` | The issuer URL IT provides; discovery is derived from it |
-| `AFRIKABURN_OIDC_CLIENT_ID` | Issued by IT |
-| `AFRIKABURN_OIDC_CLIENT_SECRET` | Issued by IT, delivered out of band |
+| Variable                        | Notes                                                    |
+| ------------------------------- | -------------------------------------------------------- |
+| `AFRIKABURN_OIDC_ISSUER`        | The issuer URL IT provides; discovery is derived from it |
+| `AFRIKABURN_OIDC_CLIENT_ID`     | Issued by IT                                             |
+| `AFRIKABURN_OIDC_CLIENT_SECRET` | Issued by IT, delivered out of band                      |
 
 The button MUST NOT be configured in a deployment that has no email provider.
 Accounts that come from AfrikaBurn need our verification email to be
@@ -362,13 +371,13 @@ configured, as a yes/no only. It MUST never show the secret.
 
 ## Surfaces
 
-| App | Audience | Notable routes |
-| --- | -------- | -------------- |
-| `web`, `org`, `suppliers` | Everyone signing in | Sign-in / sign-up forms (`components/auth/auth-form.tsx`): the new button |
+| App                       | Audience            | Notable routes                                                                                                  |
+| ------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `web`, `org`, `suppliers` | Everyone signing in | Sign-in / sign-up forms (`components/auth/auth-form.tsx`): the new button                                       |
 | `web`, `org`, `suppliers` | Everyone signing in | A new sign-in error route: the messages under [First sign-in](#first-sign-in-person-who-already-has-an-account) |
-| `web`, `org`, `suppliers` | Signed-in people | Account → Sign-in methods (`account-sign-in-methods.tsx`): connect and disconnect AfrikaBurn |
-| `web`, `org`, `suppliers` | — | `/api/auth/[...all]`: the provider callback (no new route file) |
-| `org` | System managers | System panel: "AfrikaBurn sign-in configured: yes/no" |
+| `web`, `org`, `suppliers` | Signed-in people    | Account → Sign-in methods (`account-sign-in-methods.tsx`): connect and disconnect AfrikaBurn                    |
+| `web`, `org`, `suppliers` | —                   | `/api/auth/[...all]`: the provider callback (no new route file)                                                 |
+| `org`                     | System managers     | System panel: "AfrikaBurn sign-in configured: yes/no"                                                           |
 
 ## Database
 
@@ -411,6 +420,14 @@ comes as an amendment to this Spec once IT has answered.
   - **taking the account back by password reset:** the same set-up, with B
     resetting the password instead. The same things are removed, every
     session ends and B is emailed;
+  - **a pre-claimed password account, taken back by the link:** A signs up
+    with B's email and A's own password, then connects AfrikaBurn. B opens
+    the verification link in a browser with no session. The connection,
+    A's sessions and A's password are removed, and A's password no longer
+    signs in;
+  - **an ordinary email sign-up confirmed on another device:** nobody is
+    signed in, nothing else is attached, and the password still works
+    after the link is opened;
   - **confirming from inside the account:** a person signs up with
     AfrikaBurn and clicks the verification link in the same browser. The
     email is confirmed and AfrikaBurn stays connected;

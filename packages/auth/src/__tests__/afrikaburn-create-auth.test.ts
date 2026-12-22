@@ -98,6 +98,6 @@ describe("createAuth", () => {
   it("treats another account's session as outside", async () => {
     getSession.mockResolvedValue({ user: { id: "pre-claimer" } });
     await verifyHook(createAuth(AB))(OWNER, REQUEST);
-    expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1");
+    expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1", "verify");
   });
 });

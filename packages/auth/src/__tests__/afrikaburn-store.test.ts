@@ -105,7 +105,7 @@ afterEach(() => {
 
 describe("removeWaysIn", () => {
   it("deletes ONLY the afrikaburn account rows of this user", async () => {
-    await removeWaysIn("auth-1");
+    await removeWaysIn("auth-1", "reset");
     expect(chains[0]?.[0]?.method).toBe("delete");
     expect(tableOf(chains[0])).toBe(getTableName(schema.account));
     const where = rendered(arg(chains[0], "where"));
@@ -116,7 +116,7 @@ describe("removeWaysIn", () => {
   });
 
   it("deletes passkeys and the two-factor row, turns the flag off, and ends every session", async () => {
-    await removeWaysIn("auth-1");
+    await removeWaysIn("auth-1", "reset");
     const deleted = chains
       .filter((c) => c[0]?.method === "delete")
       .map(tableOf);
@@ -149,11 +149,12 @@ describe("removeWaysIn", () => {
       [], // update user
       [{ id: "s1" }, { id: "s2" }, { id: "s3" }], // sessions
     ];
-    await expect(removeWaysIn("auth-1")).resolves.toEqual({
+    await expect(removeWaysIn("auth-1", "reset")).resolves.toEqual({
       afrikaburnConnections: 1,
       passkeys: 2,
       twoFactor: false,
       sessions: 3,
+      password: false,
     });
   });
 
@@ -161,11 +162,63 @@ describe("removeWaysIn", () => {
     // A flag left on with no row (or the reverse) is still a lock the
     // pre-claimer could use against the owner; either one is news.
     results = [[], [], [{ enabled: true }], [], [], []];
-    expect((await removeWaysIn("auth-1")).twoFactor).toBe(true);
+    expect((await removeWaysIn("auth-1", "reset")).twoFactor).toBe(true);
 
     chains = [];
     results = [[], [], [], [{ id: "t1" }], [], []];
-    expect((await removeWaysIn("auth-1")).twoFactor).toBe(true);
+    expect((await removeWaysIn("auth-1", "reset")).twoFactor).toBe(true);
+  });
+
+  // THE PASSWORD (Spec 08 take-back list). The verification link does not
+  // replace the password the way a reset does, so a password set by whoever
+  // used the account before it was confirmed would survive the take-back.
+  describe("the password, on the verification-link path", () => {
+    /** Results for the seven fixed statements, then the credential delete. */
+    const inUse = [
+      [{ id: "a1" }], // an afrikaburn connection
+      [],
+      [{ enabled: false }],
+      [],
+      [],
+      [],
+      [], // pending connects
+      [{ id: "c1" }], // the credential row
+    ];
+
+    it("removes ONLY this user's credential row once the account was in use", async () => {
+      results = inUse;
+      const removed = await removeWaysIn("auth-1", "verify");
+      expect(removed.password).toBe(true);
+      const last = chains.at(-1);
+      expect(last?.[0]?.method).toBe("delete");
+      expect(tableOf(last)).toBe(getTableName(schema.account));
+      const where = rendered(arg(last, "where"));
+      expect(where.sql).toMatch(/"user_id" = \$1 and .*"provider_id" = \$2/);
+      expect(where.params).toEqual(["auth-1", "credential"]);
+    });
+
+    it("counts a live session alone as in use", async () => {
+      // Sign-up signs nobody in while confirmation is required, so a session
+      // on an unconfirmed account means someone was in it.
+      results = [[], [], [], [], [], [{ id: "s1" }], [], [{ id: "c1" }]];
+      expect((await removeWaysIn("auth-1", "verify")).password).toBe(true);
+    });
+
+    it("keeps the password of a plain email sign-up nobody is signed in to", async () => {
+      // This is every ordinary confirmation: deleting here would cost every
+      // new account its password.
+      results = [];
+      const removed = await removeWaysIn("auth-1", "verify");
+      expect(removed.password).toBe(false);
+      expect(chains.filter((c) => c[0]?.method === "delete")).toHaveLength(5);
+    });
+
+    it("never touches the password on a reset, which has just set the owner's own", async () => {
+      results = inUse;
+      const removed = await removeWaysIn("auth-1", "reset");
+      expect(removed.password).toBe(false);
+      expect(chains.filter((c) => c[0]?.method === "delete")).toHaveLength(5);
+    });
   });
 
   it("throws when any statement fails, and stops there", async () => {
@@ -173,7 +226,7 @@ describe("removeWaysIn", () => {
     // email unconfirmed; swallowing it here would confirm a half-cleaned
     // account.
     failAt = { index: 1, error: new Error("passkey delete failed") };
-    await expect(removeWaysIn("auth-1")).rejects.toThrow(
+    await expect(removeWaysIn("auth-1", "reset")).rejects.toThrow(
       "passkey delete failed",
     );
     expect(chains).toHaveLength(2);

@@ -165,6 +165,25 @@ describe("every kind of auth email", () => {
     }
   });
 
+  it("says the password went only when the take-back removed it", async () => {
+    // The owner needs to know to use "Forgot password"; telling everyone
+    // their password went would send every reclaimed owner to reset for
+    // nothing.
+    await sendAuthEmail(KEYED, {
+      to: "alice@example.com",
+      kind: "account-reclaimed",
+      passwordRemoved: true,
+    });
+    await sendAuthEmail(KEYED, {
+      to: "alice@example.com",
+      kind: "account-reclaimed",
+    });
+    expect(captured[0]?.body.text).toContain("the account's password");
+    expect(captured[0]?.body.text).toContain("Forgot password");
+    expect(captured[1]?.body.text).not.toContain("the account's password");
+    expect(captured[1]?.body.text).not.toContain("Forgot password");
+  });
+
   it("degrades a missing url to an empty string rather than the word undefined", async () => {
     // A hook that forgets the url must not mail out "…reset it here:
     // undefined". Silence is recoverable; a broken link is a support ticket.

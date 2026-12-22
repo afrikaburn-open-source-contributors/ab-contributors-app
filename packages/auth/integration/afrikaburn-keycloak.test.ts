@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { betterAuth } from "better-auth";
+import { createEmailVerificationToken } from "better-auth/api";
 import { memoryAdapter } from "better-auth/adapters/memory";
 
-import { buildAuthOptions } from "../src/config";
+import type { ProofPath, RemovedWaysIn } from "../src/afrikaburn-reclaim";
 
 // SIGN IN WITH AFRIKABURN, END TO END AGAINST A REAL KEYCLOAK (Spec 08).
 //
@@ -39,6 +40,64 @@ if (!reachable) {
       "Skipping the real-provider round trip.",
   );
 }
+
+// --- The take-back's database side, on the in-memory tables ---------------
+//
+// afrikaburn-store.ts writes through the app's Neon driver, which this check
+// cannot reach. Its SQL is pinned in src/__tests__/afrikaburn-store.test.ts;
+// here a stand-in applies the same removals to the in-memory tables, so the
+// REAL hooks, the REAL take-back rule and Better Auth's REAL /verify-email
+// run around it. Keep it in step with removeWaysIn.
+
+const memory = vi.hoisted(() => ({
+  tables: null as null | Record<string, Record<string, unknown>[]>,
+}));
+
+vi.mock("../src/afrikaburn-store", () => ({
+  pendingLinkPattern: (id: string) => `%"userId":${JSON.stringify(id)}%`,
+  recordAuthSecurityEvent: async () => true,
+  endAllSessions: async (id: string) => {
+    const t = memory.tables!;
+    t.session = t.session!.filter((s) => s.userId !== id);
+  },
+  removeWaysIn: async (id: string, path: ProofPath): Promise<RemovedWaysIn> => {
+    const t = memory.tables!;
+    const take = (
+      name: string,
+      match: (r: Record<string, unknown>) => boolean,
+    ) => {
+      const before = t[name]!.length;
+      t[name] = t[name]!.filter((r) => !match(r));
+      return before - t[name]!.length;
+    };
+    const afrikaburnConnections = take(
+      "account",
+      (a) => a.userId === id && a.providerId === "afrikaburn",
+    );
+    const passkeys = take("passkey", (p) => p.userId === id);
+    const user = t.user!.find((u) => u.id === id);
+    const twoFactor =
+      take("twoFactor", (r) => r.userId === id) > 0 ||
+      user?.twoFactorEnabled === true;
+    if (user) user.twoFactorEnabled = false;
+    const sessions = take("session", (s) => s.userId === id);
+    take("verification", (v) =>
+      String(v.value).includes(`"userId":${JSON.stringify(id)}`),
+    );
+    const inUse =
+      afrikaburnConnections > 0 || passkeys > 0 || twoFactor || sessions > 0;
+    const password =
+      path === "verify" && inUse
+        ? take(
+            "account",
+            (a) => a.userId === id && a.providerId === "credential",
+          ) > 0
+        : false;
+    return { afrikaburnConnections, passkeys, twoFactor, sessions, password };
+  },
+}));
+
+const { buildAuthOptions } = await import("../src/config");
 
 // --- A tiny browser ------------------------------------------------------
 
@@ -134,7 +193,7 @@ interface Tables {
 let tables: Tables;
 let auth: ReturnType<typeof betterAuth>;
 
-function makeAuth() {
+function makeAuth(opts: { confirmationRequired?: boolean } = {}) {
   tables = {
     user: [],
     session: [],
@@ -152,8 +211,19 @@ function makeAuth() {
     AFRIKABURN_OIDC_CLIENT_SECRET: CLIENT_SECRET,
     AFRIKABURN_E2E_WITHOUT_EMAIL: "1",
   });
+  memory.tables = tables as unknown as Record<string, Row[]>;
   auth = betterAuth({
     ...options,
+    // Production with an email provider requires confirmation before a
+    // password sign-in; the local run has none, so it is off by default.
+    ...(opts.confirmationRequired
+      ? {
+          emailAndPassword: {
+            ...options.emailAndPassword,
+            requireEmailVerification: true,
+          },
+        }
+      : {}),
     database: memoryAdapter(tables as unknown as Record<string, Row[]>),
     rateLimit: { enabled: false },
   }) as unknown as ReturnType<typeof betterAuth>;
@@ -254,15 +324,42 @@ async function signInWithAfrikaBurn(
   return { location: await callback(redirect, jar), jar, kcJar, authorize };
 }
 
-async function signUpWithPassword(email: string): Promise<Jar> {
+async function signUpWithPassword(
+  email: string,
+  password = "correct-horse-battery-staple",
+): Promise<Jar> {
   const jar = new Jar();
   const res = await app("/sign-up/email", {
     method: "POST",
     jar,
-    body: { email, password: "correct-horse-battery-staple", name: "Owner" },
+    body: { email, password, name: "Owner" },
   });
   expect(res.status).toBe(200);
   return jar;
+}
+
+/** Open the confirmation link we would have emailed, in `jar`. */
+async function openVerificationLink(
+  email: string,
+  jar: Jar,
+): Promise<Response> {
+  const token = await createEmailVerificationToken(
+    "keycloak-integration-secret-0123456789abcdef",
+    email,
+  );
+  return app(`/verify-email?token=${encodeURIComponent(token)}`, { jar });
+}
+
+async function passwordSignIn(
+  email: string,
+  password: string,
+): Promise<number> {
+  const res = await app("/sign-in/email", {
+    method: "POST",
+    jar: new Jar(),
+    body: { email, password },
+  });
+  return res.status;
 }
 
 // --- The checks ----------------------------------------------------------
@@ -458,6 +555,68 @@ describe.skipIf(!reachable)(
         "/auth/afrikaburn-error?error=issuer_mismatch",
       );
       expect(tables.user.some((u) => u.email === person.email)).toBe(false);
+    });
+
+    it("takes back a pre-claimed account through the confirmation link, password included", async () => {
+      // A signs up with B's email and A's own password, then connects A's
+      // AfrikaBurn login (same email) while still signed in.
+      const person = await keycloakUser();
+      const PRECLAIMER_PASSWORD = "pre-claimer-knows-this-password";
+      const jar = await signUpWithPassword(person.email, PRECLAIMER_PASSWORD);
+      const authorize = await start(jar, "/oauth2/link");
+      const redirect = await keycloakLogin(
+        authorize,
+        person.username,
+        new Jar(),
+      );
+      expect(await callback(redirect, jar)).toBe("/welcome");
+      const user = tables.user.find((u) => u.email === person.email);
+      expect(user?.emailVerified).toBe(false);
+
+      // B opens the confirmation link on B's own device: no session there.
+      const owner = new Jar();
+      const res = await openVerificationLink(person.email, owner);
+      expect(res.status).toBe(200);
+
+      // The email is confirmed and B is signed in...
+      expect(user?.emailVerified).toBe(true);
+      expect(owner.has("session_token")).toBe(true);
+      // ...and nothing A added is left: not the connection, not A's sessions,
+      // and not the password A chose.
+      expect(
+        tables.account
+          .filter((a) => a.userId === user?.id)
+          .map((a) => a.providerId),
+      ).toEqual([]);
+      expect(tables.session.filter((s) => s.userId === user?.id)).toHaveLength(
+        1,
+      );
+      expect(await passwordSignIn(person.email, PRECLAIMER_PASSWORD)).not.toBe(
+        200,
+      );
+      expect((await signInWithAfrikaBurn(person.username)).location).not.toBe(
+        "/welcome",
+      );
+    });
+
+    it("keeps the password of an ordinary email sign-up confirmed on another device", async () => {
+      // With confirmation required, sign-up signs nobody in, so this is what
+      // every new email account looks like when its link is opened.
+      makeAuth({ confirmationRequired: true });
+      const email = `plain-${Date.now()}@afrikaburn-test.local`;
+      await signUpWithPassword(email, "my-own-password-123");
+      expect(tables.session).toHaveLength(0);
+
+      const res = await openVerificationLink(email, new Jar());
+      expect(res.status).toBe(200);
+      const user = tables.user.find((u) => u.email === email);
+      expect(user?.emailVerified).toBe(true);
+      expect(
+        tables.account.some(
+          (a) => a.userId === user?.id && a.providerId === "credential",
+        ),
+      ).toBe(true);
+      expect(await passwordSignIn(email, "my-own-password-123")).toBe(200);
     });
 
     it("refuses to finish a link that was started before the owner took the account back", async () => {

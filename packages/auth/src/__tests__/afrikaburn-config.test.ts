@@ -56,12 +56,14 @@ const ATTACHED: RemovedWaysIn = {
   passkeys: 1,
   twoFactor: true,
   sessions: 2,
+  password: true,
 };
 const NOTHING: RemovedWaysIn = {
   afrikaburnConnections: 0,
   passkeys: 0,
   twoFactor: false,
   sessions: 0,
+  password: false,
 };
 
 const CALLBACK_CTX = {
@@ -340,7 +342,7 @@ describe("session.create.before refuses two-factor accounts on the AfrikaBurn ca
 describe("emailVerification.beforeEmailVerification runs the take-back", () => {
   it("removes, records and notifies when the link is opened with no session", async () => {
     await configured().verify!(OWNER, REQUEST);
-    expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1");
+    expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1", "verify");
     expect(store.recordAuthSecurityEvent).toHaveBeenCalledWith(
       REQUEST.headers,
       "auth-1",
@@ -350,6 +352,7 @@ describe("emailVerification.beforeEmailVerification runs the take-back", () => {
     expect(sendAuthEmail).toHaveBeenCalledWith(expect.anything(), {
       to: "owner@example.test",
       kind: "account-reclaimed",
+      passwordRemoved: true,
     });
   });
 
@@ -378,7 +381,7 @@ describe("emailVerification.beforeEmailVerification runs the take-back", () => {
     ]) {
       store.removeWaysIn.mockClear();
       await configured(AB, getSession).verify!(OWNER, REQUEST);
-      expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1");
+      expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1", "verify");
     }
   });
 
@@ -429,10 +432,11 @@ describe("emailAndPassword.onPasswordReset runs the take-back", () => {
 
   it("removes what a pre-claimer attached, then sends the reset notice", async () => {
     await reset(AB, OWNER, REQUEST);
-    expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1");
+    expect(store.removeWaysIn).toHaveBeenCalledWith("auth-1", "reset");
     expect(sendAuthEmail).toHaveBeenCalledWith(expect.anything(), {
       to: "owner@example.test",
       kind: "account-reclaimed",
+      passwordRemoved: true,
     });
     expect(sendAuthEmail).toHaveBeenLastCalledWith(expect.anything(), {
       to: "owner@example.test",
@@ -488,7 +492,7 @@ describe("emailAndPassword.onPasswordReset runs the take-back", () => {
   // two-factor still attached, so the take-back stays on wherever email is.
   it("still runs the take-back when AfrikaBurn is off but email is on", async () => {
     await reset({ RESEND_API_KEY: "re_test" }, OWNER, REQUEST);
-    expect(store.removeWaysIn).toHaveBeenCalledWith(OWNER.id);
+    expect(store.removeWaysIn).toHaveBeenCalledWith(OWNER.id, "reset");
   });
 
   it("runs no take-back with neither AfrikaBurn nor an email provider", async () => {
