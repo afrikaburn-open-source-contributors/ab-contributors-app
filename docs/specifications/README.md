@@ -48,7 +48,7 @@ remain under [`../technical-spec/`](../technical-spec/README.md).
 | [`04-archive-former-camp-members.md`](04-archive-former-camp-members.md) | `approved` | `CDB-036` | Spec 03 |
 | [`05-camp-shifts.md`](05-camp-shifts.md) | `approved` | `CORE-003`; in-wave `SHIFT-001`–`005`, `008`, `010`, `012`–`013`, `017`–`022`, `025`–`026` | Spec 04 |
 | [`06-camp-onboarding-preset.md`](06-camp-onboarding-preset.md) | `approved` | `ONBOARD-019`, `ONBOARD-020` (+ `015`–`018`, `022`) | Spec 05 |
-| [`07-hardening-invite-revoke-id-retention.md`](07-hardening-invite-revoke-id-retention.md) | `in review` | `SEC-020`; invite lifecycle (`CDB-027` hardening) | Spec 06 |
+| [`07-hardening-invite-revoke-id-retention.md`](07-hardening-invite-revoke-id-retention.md) | `approved` | `SEC-020`; invite lifecycle (`CDB-027` hardening) | Spec 06 |
 | [`08-sign-in-with-afrikaburn.md`](08-sign-in-with-afrikaburn.md) | `in review` | `SEC-024`; touches `SEC-013`–`016` | Decision 019; Decision 002; client from AfrikaBurn IT |
 | [`09-work-access-pass-requests.md`](09-work-access-pass-requests.md) | `approved` | `WAP-001/003/004/005/007/008/009/015` | Spec 06 |
 | [`10-camp-statistics.md`](10-camp-statistics.md) | `approved` | `STATS-011/017/018/019/022–027/030/031` | Spec 09 |
