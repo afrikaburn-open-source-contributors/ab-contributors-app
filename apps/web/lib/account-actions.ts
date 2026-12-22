@@ -526,6 +526,22 @@ export async function requestEmailChange(
       throw new Error("That's already your sign-in email.");
     }
 
+    // ONLY FROM A CONFIRMED EMAIL. An unconfirmed address is one we cannot
+    // vouch for (Spec 08 §"Pre-claimed accounts": someone else may have set
+    // the account up with it). Moving the account off it would also skip the
+    // take-back that confirming it runs, and `revokeEmailChange` restores
+    // the old address as confirmed. Confirm first, then change.
+    const [identity] = await db()
+      .select({ emailVerified: schema.user.emailVerified })
+      .from(schema.user)
+      .where(eq(schema.user.id, user.authUserId))
+      .limit(1);
+    if (identity?.emailVerified !== true) {
+      throw new Error(
+        "Confirm your current email first. Then you can change it.",
+      );
+    }
+
     const now = new Date();
 
     const confirmToken = newToken();

@@ -394,6 +394,7 @@ describe("disconnectAfrikaBurn (Spec 08)", () => {
 
 describe("requestEmailChange", () => {
   it("stores only the token HASHES — a database leak must not hand over live links", async () => {
+    dbMock.queue([{ emailVerified: true }]);
     const result = await requestEmailChange({ newEmail: "new@example.com" });
     expect(result.ok).toBe(true);
 
@@ -428,6 +429,25 @@ describe("requestEmailChange", () => {
       },
     );
     expect(dbMock.transactions).toBe(0);
+  });
+
+  it("REFUSES while the current email is unconfirmed, and records nothing", async () => {
+    // Spec 08: an unconfirmed address may have been set up by someone else.
+    // Moving off it would skip the take-back, and the undo link would bring
+    // the old address back as CONFIRMED.
+    for (const answer of [[{ emailVerified: false }], []]) {
+      dbMock.reset();
+      stubs.sent = [];
+      dbMock.queue(answer);
+      expect(await requestEmailChange({ newEmail: "new@example.com" })).toEqual(
+        {
+          ok: false,
+          error: "Confirm your current email first. Then you can change it.",
+        },
+      );
+      expect(dbMock.transactions).toBe(0);
+      expect(stubs.sent).toHaveLength(0);
+    }
   });
 
   it("REFUSES when the account has no email on record", async () => {
