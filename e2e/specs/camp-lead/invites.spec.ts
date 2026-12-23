@@ -94,11 +94,38 @@ test.describe("camp lead — invites", () => {
     const camp = await createCamp(leadPage);
     const invite = await inviteToCamp(leadPage, camp.slug, "member");
 
+    // REGRESSION (Spec 07 §1): the invite row used to read `window` while
+    // rendering, so the server HTML (`/join/…`) and the first client render
+    // (`http://…/join/…`) disagreed. React threw the subtree away and rebuilt
+    // it, and a revoke click in that window was lost. The click below can land
+    // after the rebuild and pass anyway, so the click alone never proved the
+    // fix. What does: the camp page must hydrate with no hydration error and
+    // no uncaught page error. React reports a mismatch as a recoverable error,
+    // which Next surfaces as an uncaught error (`pageerror`) in a production
+    // build and as a console error in dev; both are collected.
+    const hydrationErrors: string[] = [];
+    const HYDRATION =
+      /hydrat|did(?: not|n't) match|Minified React error #(?:418|423|425)/i;
+    leadPage.on("pageerror", (err) => {
+      hydrationErrors.push(`pageerror: ${err.message}`);
+    });
+    leadPage.on("console", (msg) => {
+      if (msg.type() === "error" && HYDRATION.test(msg.text())) {
+        hydrationErrors.push(`console: ${msg.text()}`);
+      }
+    });
+
     // Revoke it through the real UI (the trash control on the invite row).
     await leadPage.goto(`/camps/${camp.slug}`);
     await expect(
       leadPage.locator("code", { hasText: invite.token }),
     ).toBeVisible();
+    // Hydration is done once the client has swapped in the absolute origin:
+    // the server renders the link with no origin at all.
+    await expect(
+      leadPage.locator("code", { hasText: `/join/${invite.token}` }),
+    ).toHaveText(/^https?:\/\//);
+    expect(hydrationErrors).toEqual([]);
     await leadPage
       .getByRole("button", { name: /revoke invite/i })
       .first()
@@ -107,6 +134,7 @@ test.describe("camp lead — invites", () => {
     await expect(
       leadPage.locator("code", { hasText: invite.token }),
     ).toHaveCount(0);
+    expect(hydrationErrors).toEqual([]);
 
     // An onboarded burner who somehow still has the URL is refused: the join
     // page derives the spent state from the revoked row, server-side.
