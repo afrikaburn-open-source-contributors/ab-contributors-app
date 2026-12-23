@@ -23,6 +23,9 @@ mkdir -p "$LOG_DIR"
 export DATABASE_URL="postgres://postgres:postgres@postgres:5432/quagga"
 export DATABASE_URL_UNPOOLED="$DATABASE_URL"
 export NEON_LOCAL_PROXY=1
+# One knob per proxy for both sides: compose publishes it, the app dials it.
+export NEON_LOCAL_WS_PORT="${NEON_LOCAL_WS_PORT:-5433}"
+export NEON_LOCAL_HTTP_PORT="${NEON_LOCAL_HTTP_PORT:-4444}"
 export PGCRYPTO_KEY="${PGCRYPTO_KEY:-local-dev-pgcrypto-key-not-a-secret}"
 export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-local-dev-better-auth-secret-not-a-secret-32b}"
 export ACCOUNT_SWEEP_SECRET="${ACCOUNT_SWEEP_SECRET:-local-dev-sweep}"
@@ -51,6 +54,27 @@ export AUTH_RATE_LIMIT_MAX="${AUTH_RATE_LIMIT_MAX:-10000}"
 # account whose email is on that list AND is verified.
 export E2E_GOD_EMAIL="${E2E_GOD_EMAIL:-e2e-god@quagga.local}"
 export E2E_GOD_PASSWORD="${E2E_GOD_PASSWORD:-correct-horse-battery-staple-e2e}"
+
+# THE UNVERIFIED GOD ADDRESS, or the one test of the verified-email guard
+# skips on every run. specs/god/god-verified-email-bootstrap-guard.spec.ts signs
+# this address up through the UI and proves it is REFUSED god: it is on
+# GOD_EMAILS exactly like the real god, and differs only in never being
+# verified (mail is off here, and the bootstrap above verifies E2E_GOD_EMAIL
+# alone). Without these two lines the guard that stops a self-service sign-up
+# on an unclaimed god address from seizing the console was pinned only by a
+# unit test of canBootstrapGod.
+#
+# Same reserved `.test` domain as every UI sign-up in the suite (e2e/lib/
+# identity.ts), so it can never reach a real inbox. Local stack only: this
+# address would become god the moment it was verified.
+# Set E2E_UNVERIFIED_GOD_EMAIL= (empty) to leave it out.
+export E2E_UNVERIFIED_GOD_EMAIL="${E2E_UNVERIFIED_GOD_EMAIL-unverified-god@e2e.quagga.test}"
+if [ -n "$E2E_UNVERIFIED_GOD_EMAIL" ]; then
+  case ",$GOD_EMAILS," in
+    *",$E2E_UNVERIFIED_GOD_EMAIL,"*) ;;
+    *) export GOD_EMAILS="$GOD_EMAILS,$E2E_UNVERIFIED_GOD_EMAIL" ;;
+  esac
+fi
 
 export E2E_MAIL_MODE="${E2E_MAIL_MODE:-off}"
 export E2E_REQUIRE_EMAIL_VERIFICATION="${E2E_REQUIRE_EMAIL_VERIFICATION:-false}"
@@ -104,11 +128,16 @@ echo "==> apps (web:3000 org:3001 suppliers:3002) — serve mode: $E2E_SERVE"
 # ALWAYS fresh. A long-lived dev server keeps a stale module graph after a file
 # is deleted and then serves 500s while `turbo build` still passes, which once
 # produced 104 phantom E2E failures that looked like product bugs.
-pkill -f "next dev" >/dev/null 2>&1 || true
-pkill -f "next start" >/dev/null 2>&1 || true
+# This pkill is scoped to THIS checkout's servers (a bare `pkill -f "next dev"`
+# also killed other projects' dev servers on the same machine). It is not the
+# last word, though: the port loop below then kills WHATEVER holds :3000-3002,
+# whichever checkout or project it belongs to, because the suite must own
+# those ports.
+REPO_NEXT="$(pwd)/apps/[a-z]*/node_modules/\.bin/\.\./next/dist/bin/next (dev|start)"
+pkill -f "$REPO_NEXT" >/dev/null 2>&1 || true
 sleep 2
 
-# …AND THEN CHECK, because those two pkills do not do what they say.
+# …AND THEN CHECK, because that pkill does not do what it says.
 #
 # Next renames its own process to `next-server (v16.2.11)` once it boots, so the
 # pattern only ever matched the `sh -c next start --port 3001` wrapper — the

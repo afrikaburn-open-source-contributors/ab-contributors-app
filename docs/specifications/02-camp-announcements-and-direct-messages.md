@@ -70,11 +70,12 @@ org safety queue that sees report *copies* — never live conversations.
 - Conversations MAY set a disappearing timer (`off` | `24h` | `7d` | `90d`);
   users MAY set `users.default_message_timer`. Unknown timer values MUST
   decode to `off`. Expiry sweep MUST hard-delete messages past `expires_at`.
-- The sweep (`/api/messages/expiry-sweep`) is registered as a daily Vercel
-  Cron in `apps/web/vercel.json`. It runs only when `CRON_SECRET` or
-  `ACCOUNT_SWEEP_SECRET` is set in the deployment (`CRON_SECRET` alone is
-  enough). Until one is set, expired messages stay hidden from every read
-  but are not deleted from the database; production has neither set yet
+- The sweep (`/api/messages/expiry-sweep`) is not scheduled yet: nothing
+  calls it on a timer, and `apps/web/vercel.json` registers no cron (a daily
+  GitHub Actions job is tracked in #78). It runs only for a caller presenting
+  `ACCOUNT_SWEEP_SECRET`, the one secret all three erasure sweeps share (see
+  Spec 07). Until it runs, expired messages stay hidden from every read but
+  are not deleted from the database; production has not set the secret yet
   (#63).
 - Only conversation participants MAY read the thread. Org staff, System
   managers, and camp leads MUST be refused like strangers for live

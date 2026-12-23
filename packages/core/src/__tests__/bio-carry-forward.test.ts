@@ -85,9 +85,9 @@ describe("buildBioCarryForward", () => {
   });
 
   it("carries the ID document — an SA ID number does not change", () => {
-    // Dropping it was an earlier mistake, argued from a retention purge that
-    // does not exist: ./id-retention is a pure rule with no caller, so nothing
-    // deletes ID data on any schedule today.
+    // Dropping it was an earlier mistake: retention is the purge's job, not
+    // carry-forward's. The ID-retention sweep erases it once its edition ages
+    // out (Spec 07), whatever was carried.
     const carried = buildBioCarryForward({
       fields: priorFields(),
       extras: priorExtras(),
