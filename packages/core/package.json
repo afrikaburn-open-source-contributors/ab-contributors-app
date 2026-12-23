@@ -28,7 +28,7 @@
     "@quagga/eslint-config": "workspace:*",
     "@quagga/typescript-config": "workspace:*",
     "@vitest/coverage-v8": "^4.1.12",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
