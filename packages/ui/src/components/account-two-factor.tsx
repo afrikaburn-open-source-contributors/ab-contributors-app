@@ -114,7 +114,7 @@ export function AccountTwoFactor({
       password: password || undefined,
     });
     setPending(false);
-    if (err || !data) {
+    if (err || !data || data.method !== "totp") {
       setError(
         clientErrorMessage(
           err,

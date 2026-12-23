@@ -16,14 +16,14 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.5",
+    "@better-auth/passkey": "1.7.31",
     "@quagga/auth": "workspace:*",
     "@quagga/core": "workspace:*",
     "@quagga/db": "workspace:*",
     "@quagga/types": "workspace:*",
     "@quagga/ui": "workspace:*",
     "@vercel/blob": "^2.9.0",
-    "better-auth": "1.6.25",
+    "better-auth": "1.7.31",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.93.0",
     "next": "^16.5.2",

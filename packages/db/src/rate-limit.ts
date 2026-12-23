@@ -19,7 +19,7 @@
 // Better Auth's database rate-limit storage prunes: after any successful window
 // roll it runs `DELETE FROM rate_limit WHERE last_request < now - max(configured
 // window, 10s, 60s)` — the whole table, not just its own keys (better-auth
-// 1.6.25, dist/api/rate-limiter/index.mjs, `deleteExpiredRows`). With our config
+// 1.7.31, dist/api/rate-limiter/index.mjs, `deleteExpiredRows`). With our config
 // that cutoff is 60 seconds.
 //
 // Our rows put the WINDOW START in `last_request` and deliberately never move it

@@ -8,7 +8,7 @@
 | **Requirement IDs**    | Partial — `SEC-014`, `SEC-015`, `SEC-018`, `SEC-019` (most content — Better Auth architecture, the methods ladder, hardening checklist, threat model — is engineering detail with no direct Requirements counterpart) |
 | **Owner / Updated**    | Repo maintainers, 2026-09-11                                                                                                                                                                                      |
 
-Self-hosted Better Auth **1.6.25**, in `packages/auth`, mounted per app at
+Self-hosted Better Auth **1.7.31**, in `packages/auth`, mounted per app at
 `/api/auth/[...all]`. One account pool, auth tables owned by `packages/db`
 (migration 0013), 2FA/TOTP and passkeys since migration 0015, DB-backed rate
 limiting. This is the security and compliance contract for the auth stack:
@@ -139,7 +139,7 @@ boundaries than password + TOTP.
 - **CSRF / callbacks**: `trustedOrigins` is explicit absolute URLs only,
   never wildcards — the documented ATO bypass class
   (GHSA-vp58-j275-797x) targeted exactly a wildcard/scheme-less
-  `callbackURL`, and staying patched (pinned to 1.6.25) is the control.
+  `callbackURL`, and staying patched (pinned to 1.7.31) is the control.
 - **Security headers + CSP**: HSTS, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy`, `X-Frame-Options: DENY`, and a per-request nonce CSP
   generated in Next's middleware layer.

@@ -242,7 +242,7 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
         // accepts a request-host rpID. See resolvePasskeyRpID.
         ...(passkeyRpID ? { rpID: passkeyRpID } : {}),
         rpName: AUTH_RP_NAME,
-        // Array of expected origins (1.6.25 supports it) — all three prod
+        // Array of expected origins (1.7.31 supports it) — all three prod
         // origins under the apex; undefined off-apex to derive from the request.
         ...(passkeyOrigins ? { origin: passkeyOrigins } : {}),
         // Discoverable (resident) credentials + user verification for a

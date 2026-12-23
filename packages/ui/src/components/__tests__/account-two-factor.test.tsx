@@ -29,7 +29,7 @@ function makeClient(
 ) {
   const enable = vi.fn().mockResolvedValue(
     over.enable ?? {
-      data: { totpURI: TOTP_URI, backupCodes: CODES },
+      data: { method: "totp", totpURI: TOTP_URI, backupCodes: CODES },
       error: null,
     },
   );
@@ -111,7 +111,7 @@ describe("the setup key", () => {
   it("shows no setup key rather than throwing when the URI is malformed", async () => {
     const { client } = makeClient({
       enable: {
-        data: { totpURI: "not-a-uri", backupCodes: CODES },
+        data: { method: "totp", totpURI: "not-a-uri", backupCodes: CODES },
         error: null,
       },
     });

@@ -39,7 +39,7 @@ SP 800-63B-4 and OWASP authentication guidance.
 
 ## What we run
 
-**Self-hosted Better Auth**, pinned to 1.6.25 exactly — see
+**Self-hosted Better Auth**, pinned to 1.7.31 exactly — see
 [`01-auth-and-identity.md`](01-auth-and-identity.md) for the architecture.
 `better-auth` must not be auto-bumped.
 

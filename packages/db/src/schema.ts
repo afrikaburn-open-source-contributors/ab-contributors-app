@@ -618,7 +618,7 @@ export const verification = pgTable(
 // storage wrapper calls `deleteExpiredRows` after a successful window roll, which
 // issues `DELETE … WHERE last_request < now - max(configured window, 10s, 60s)`
 // — an UNFILTERED sweep of every row in the table, not only the ones it wrote
-// (verified in better-auth 1.6.25, dist/api/rate-limiter/index.mjs). With our
+// (verified in better-auth 1.7.31, dist/api/rate-limiter/index.mjs). With our
 // defaults that cutoff is 60 seconds. Nothing of ours may live here: our own
 // counters go in `action_rate_limit` below. The comment this replaces said
 // "Better Auth does not auto-TTL them" — it does, and believing otherwise cost

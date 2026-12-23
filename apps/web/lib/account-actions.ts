@@ -302,7 +302,7 @@ const ResetPasswordInput = z.object({
  * This reaches into a provider-owned table, which is why it is here and heavily
  * caveated rather than buried in a helper: Better Auth's `request-password-reset`
  * stores the row as `identifier = "reset-password:<token>"`, `value = user.id`
- * (better-auth 1.6.x, api/routes/password), and `reset-password` CONSUMES it, so
+ * (better-auth 1.7.31, api/routes/password), and `reset-password` CONSUMES it, so
  * after the call there is nothing left to ask. The alternative — an
  * `emailAndPassword.onPasswordReset` hook in @quagga/auth — is where this
  * belongs long term; it already exists there and sends the completion EMAIL, but

@@ -277,7 +277,7 @@ export function resolvePasskeyRpID(env: AuthEnv): string | undefined {
 /**
  * The expected WebAuthn origin(s) passkey registration/authentication is
  * validated against. The @better-auth/passkey plugin accepts an ARRAY (verified
- * against the installed 1.6.25 types — this resolves the spec's single-vs-array
+ * against the installed 1.7.31 types — this resolves the spec's single-vs-array
  * open fork), so under the apex we trust all three production subdomain origins:
  * a challenge issued on app. then verifies for org./suppliers., which is what
  * makes ONE apex-scoped passkey usable everywhere. Off-apex we return undefined

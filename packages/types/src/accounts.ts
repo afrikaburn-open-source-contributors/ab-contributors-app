@@ -3,7 +3,7 @@ import { z } from "zod";
 // Account management & security vocabularies (docs/technical-spec/02-accounts-and-account-security.md).
 //
 // IMPORTANT CONTEXT — what the identity provider actually gives us. We run
-// SELF-HOSTED Better Auth (@quagga/auth, better-auth 1.6.25), mounted in-process
+// SELF-HOSTED Better Auth (@quagga/auth, better-auth 1.7.31), mounted in-process
 // in each app against our own Neon DB. Self-hosting lets us install Better Auth
 // server plugins, so the full surface — including TOTP two-factor + encrypted
 // backup codes (twoFactor plugin) and WebAuthn passkeys (@better-auth/passkey),
