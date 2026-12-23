@@ -123,6 +123,11 @@ export function AccountTwoFactor({
       );
       return;
     }
+    // The password was accepted, but there is no authenticator setup to show.
+    if (data.method !== "totp") {
+      setError(GENERIC);
+      return;
+    }
     setTotpUri(data.totpURI);
     setBackupCodes(data.backupCodes ?? []);
     setStep("verify");

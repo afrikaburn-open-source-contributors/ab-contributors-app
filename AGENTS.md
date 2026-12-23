@@ -163,7 +163,8 @@ list`, then `git worktree remove` what has finished.
 
 2. **Migrations are append-only.** Never edit or regenerate an existing migration;
    `packages/db/src/schema.ts` is the single source of truth.
-3. **Pins that must not move**: `better-auth` = **1.6.25 exactly** (a DIRECT dependency of
+3. **Pins that must not move**: `better-auth` and `@better-auth/passkey` = **1.7.31 exactly**,
+   always the same version as each other (`better-auth` is a DIRECT dependency of
    `@quagga/auth`; verified React 19 / Next 16 / zod 4 / drizzle-orm 0.45.x compatible);
    `@radix-ui/react-slot` ~1.2.4 (newer breaks typecheck/build). _(The old `better-auth = 1.4.18` pin
    lived in `pnpm.overrides` ONLY because better-auth was a transitive dep of managed

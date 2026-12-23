@@ -11,7 +11,7 @@
 // failure (wrong password AND rate-limited) into one enumeration-safe message, so
 // the UI cannot distinguish a throttle. We therefore drive the REAL auth endpoint
 // (`POST /api/auth/sign-in/email`) and assert on its HTTP status — 429 "Too many
-// requests" (verified present in better-auth 1.6.25). This is the real product
+// requests" (verified present in better-auth 1.7.31). This is the real product
 // endpoint, not a test side-door.
 //
 // The CROSS-REQUEST proof: once throttled, a SECOND, brand-new browser context

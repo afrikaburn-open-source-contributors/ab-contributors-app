@@ -117,7 +117,7 @@ pnpm test:coverage                         # coverage floors — all 8 workspace
 | ------------ | ------------------------------------------------------------------------ |
 | **Apps**     | Next.js 16 (App Router) · React 19 · Tailwind v4 · shadcn/ui             |
 | **Data**     | Neon Postgres · Drizzle ORM · append-only SQL migrations                 |
-| **Auth**     | Self-hosted Better Auth 1.6.25 — password, Google, TOTP 2FA, passkeys    |
+| **Auth**     | Self-hosted Better Auth 1.7.31 — password, Google, TOTP 2FA, passkeys    |
 | **Tooling**  | Turborepo · pnpm workspaces · TypeScript strict · Zod at every boundary  |
 | **Testing**  | Vitest (unit) · Playwright (8 persona suites) · v8 coverage floors       |
 | **Services** | Resend (email) · Vercel Blob (uploads) · GitHub Issues (in-app reporter) |

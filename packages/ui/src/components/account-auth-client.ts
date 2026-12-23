@@ -5,7 +5,7 @@
 // lib/auth-client.ts with twoFactorClient() + passkeyClient()), and the real
 // client structurally satisfies this interface.
 //
-// The shapes mirror @better-auth 1.6.25 (twoFactor + @better-auth/passkey client
+// The shapes mirror @better-auth 1.7.31 (twoFactor + @better-auth/passkey client
 // plugins). Methods are declared as METHODS (bivariant) so the real client — whose
 // methods accept extra optional args and return wider discriminated unions — is
 // assignable here without `any`.
@@ -15,11 +15,14 @@ export type ClientResult<T> =
   | { data: T; error: null }
   | { data: null; error: { message?: string | undefined } | null };
 
-/** What `authClient.twoFactor.enable` returns: the TOTP URI + one-time backup codes. */
-export interface TwoFactorEnableData {
-  totpURI: string;
-  backupCodes: string[];
-}
+/**
+ * What `authClient.twoFactor.enable` returns: the TOTP URI + one-time backup
+ * codes. The `otp` (emailed code) branch exists in the library but is not
+ * configured here, so the UI treats it as a failure.
+ */
+export type TwoFactorEnableData =
+  | { method: "totp"; totpURI: string; backupCodes: string[] }
+  | { method: "otp" };
 
 /** What `authClient.twoFactor.generateBackupCodes` returns. */
 export interface BackupCodesData {

@@ -238,12 +238,13 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
       }),
       passkey({
         // rpID scoped to the apex so ONE passkey works across all three
-        // subdomains; undefined off-apex (localhost/preview) so the browser
-        // accepts a request-host rpID. See resolvePasskeyRpID.
+        // subdomains; undefined off-apex (localhost/preview) so the plugin uses
+        // our base URL's host. See resolvePasskeyRpID.
         ...(passkeyRpID ? { rpID: passkeyRpID } : {}),
         rpName: AUTH_RP_NAME,
-        // Array of expected origins (1.6.25 supports it) — all three prod
-        // origins under the apex; undefined off-apex to derive from the request.
+        // Array of expected origins (1.7.31 supports it) — all three prod
+        // origins under the apex; undefined off-apex, where the plugin uses our
+        // base URL. See resolvePasskeyOrigins.
         ...(passkeyOrigins ? { origin: passkeyOrigins } : {}),
         // Discoverable (resident) credentials + user verification for a
         // one-tap, username-less sign-in on the non-technical volunteer base.

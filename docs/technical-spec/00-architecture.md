@@ -25,7 +25,7 @@ flowchart TB
 
     subgraph pkgs["Shared workspace packages"]
         core["@quagga/core<br/>domain rules"]
-        auth["@quagga/auth<br/>Better Auth 1.6.25"]
+        auth["@quagga/auth<br/>Better Auth 1.7.31"]
         db["@quagga/db<br/>schema · migrations"]
         ui["@quagga/ui<br/>components"]
     end

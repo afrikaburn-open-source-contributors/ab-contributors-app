@@ -226,6 +226,17 @@ not apply to AfrikaBurn passwords either.
 All of these were checked against the pinned Better Auth 1.6.25 source.
 Engineers MUST re-check them if the pin moves.
 
+> **Re-check needed: the pin is now 1.7.31.** This section has not been
+> re-checked yet. At least three points below no longer hold:
+>
+> - The callback path is `/api/auth/callback/afrikaburn`, not
+>   `/api/auth/oauth2/callback/afrikaburn`. Do not register an address with
+>   AfrikaBurn IT until this is settled.
+> - The second-factor check matches on `/oauth2/callback/:providerId`. That
+>   route is gone, so the check would never run. The route is now
+>   `/callback/:id`.
+> - The `requireIssuerValidation` setting has been removed.
+
 **Provider configuration** (generic OAuth plugin, `providerId:
 "afrikaburn"`):
 

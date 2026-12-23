@@ -264,9 +264,9 @@ export function isGoogleConfigured(env: AuthEnv): boolean {
  *
  * Returned only when the app is actually served under the apex. On localhost /
  * *.vercel.app previews the browser rejects an apex rpID that is not a suffix of
- * the current origin, so we return undefined and let the plugin derive rpID from
- * the request host — local passkeys work host-only, exactly like the cookie
- * scoping. (Ryan: the domain may be nuked & rebuilt later; rpID binding is not a
+ * the current origin, so we return undefined and the plugin uses the host of our
+ * base URL (or `localhost` with none set) — local passkeys work host-only, exactly
+ * like the cookie scoping. (Ryan: the domain may be nuked & rebuilt later; rpID binding is not a
  * blocker — this resolves to the apex the moment production serves under it.)
  */
 export function resolvePasskeyRpID(env: AuthEnv): string | undefined {
@@ -277,12 +277,14 @@ export function resolvePasskeyRpID(env: AuthEnv): string | undefined {
 /**
  * The expected WebAuthn origin(s) passkey registration/authentication is
  * validated against. The @better-auth/passkey plugin accepts an ARRAY (verified
- * against the installed 1.6.25 types — this resolves the spec's single-vs-array
+ * against the installed 1.7.31 types — this resolves the spec's single-vs-array
  * open fork), so under the apex we trust all three production subdomain origins:
  * a challenge issued on app. then verifies for org./suppliers., which is what
  * makes ONE apex-scoped passkey usable everywhere. Off-apex we return undefined
- * so the plugin derives the expected origin from the request/baseURL (localhost
- * and preview hosts work host-only).
+ * and the plugin expects the origin of our base URL. It also accepts the origin
+ * the browser reports, but only if `trustedOrigins` lists it exactly. The request
+ * URL is used only when no base URL is set. So a passkey is refused on another
+ * local port, or on a preview address other than the one in `VERCEL_URL`.
  */
 export function resolvePasskeyOrigins(env: AuthEnv): string[] | undefined {
   if (!isUnderApex(env)) return undefined;
