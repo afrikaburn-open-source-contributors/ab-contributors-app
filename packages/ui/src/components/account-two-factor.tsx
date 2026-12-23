@@ -114,13 +114,18 @@ export function AccountTwoFactor({
       password: password || undefined,
     });
     setPending(false);
-    if (err || !data || data.method !== "totp") {
+    if (err || !data) {
       setError(
         clientErrorMessage(
           err,
           requiresPassword ? "That password didn't match. Try again." : GENERIC,
         ),
       );
+      return;
+    }
+    // The password was accepted, but there is no authenticator setup to show.
+    if (data.method !== "totp") {
+      setError(GENERIC);
       return;
     }
     setTotpUri(data.totpURI);

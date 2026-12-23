@@ -484,7 +484,7 @@ export const users = pgTable(
 // --- Better Auth identity (self-hosted) ----------------------------------
 // The Better Auth core tables, owned by @quagga/db and consumed by @quagga/auth's
 // drizzleAdapter (provider "pg"). Table + column shapes match Better Auth's
-// generated Drizzle schema for 1.6.x EXACTLY (the drizzle adapter looks columns up
+// generated Drizzle schema for 1.7.31 EXACTLY (the drizzle adapter looks columns up
 // by these camelCase property keys), so this section is effectively adapter-owned:
 // do not rename a field or drop a column to fit our house style — that breaks the
 // adapter's field mapping. New Better Auth PLUGINS (two-factor, passkey, …) each

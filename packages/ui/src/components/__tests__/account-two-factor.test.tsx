@@ -175,6 +175,25 @@ describe("beginEnrol", () => {
     );
   });
 
+  it("does not blame the password when a method we cannot show comes back", async () => {
+    // The password was accepted; only the reply is one this screen can't use.
+    const { client } = makeClient({
+      enable: { data: { method: "otp" }, error: null },
+    });
+    render(
+      <AccountTwoFactor client={client} enabled={false} requiresPassword />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Turn on two-factor" }));
+    fireEvent.change(screen.getByLabelText("Confirm your password"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Something went wrong. Try again.");
+    expect(screen.queryByText("Scan this with your app")).toBeNull();
+  });
+
   it("falls back to the generic message when no password was in play", async () => {
     const { client } = makeClient({ enable: { data: null, error: null } });
     render(
