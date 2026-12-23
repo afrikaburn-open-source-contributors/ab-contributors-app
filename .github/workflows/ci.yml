@@ -231,6 +231,40 @@ jobs:
       - name: CI gate
         run: pnpm turbo run lint typecheck test build
 
+      # THE MIGRATION CHAIN MATCHES schema.ts.
+      #
+      # AGENTS.md rule 1: migrations are generated, never hand-written, and a
+      # broken snapshot chain is what once had `db:generate` re-creating a table
+      # that already existed (the 0024 break, repaired by hand). Nothing checked
+      # it: the e2e stack proves the SQL applies to an empty database, not that
+      # the latest snapshot still describes schema.ts. So a schema.ts edit
+      # merged without its migration, or a hand-written migration with no
+      # snapshot, reached main green and surfaced on the next person's generate.
+      #
+      # `drizzle-kit generate` needs no database: it diffs schema.ts against the
+      # newest snapshot in packages/db/migrations/meta. On a healthy chain it
+      # writes nothing. Any file it writes is the drift. A rename it cannot
+      # decide on its own makes it prompt, and with no terminal that fails the
+      # step, which is also drift. The timeout stops a prompt from hanging.
+      #
+      # 0024 to 0027 have no snapshot (the repaired break); generate
+      # only reads the newest one, so they do not trip this.
+      - name: Migrations match schema.ts
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          pnpm --filter @quagga/db exec drizzle-kit generate --name drift-check
+          drift="$(git status --porcelain -- packages/db/migrations)"
+          if [ -n "$drift" ]; then
+            echo "::error::schema.ts and the migration chain disagree. Run 'pnpm --filter @quagga/db db:generate' and commit the migration and its snapshot together (AGENTS.md rule 1)."
+            echo "$drift"
+            git diff -- packages/db/migrations || true
+            git ls-files --others --exclude-standard -- packages/db/migrations \
+              | grep '\.sql$' | xargs -r cat || true
+            exit 1
+          fi
+          echo "Migration chain matches schema.ts."
+
   # THE E2E SUITE, WHICH USED TO GATE NOTHING.
   #
   # 58 spec files and 232 tests existed, and CI ran `lint typecheck test build`
