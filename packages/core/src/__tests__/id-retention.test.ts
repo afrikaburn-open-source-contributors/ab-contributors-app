@@ -10,8 +10,8 @@ import {
   type RetentionBio,
 } from "../id-retention";
 
-const edition2027: RetentionEdition = { id: "ed-2027", endDate: "2027-05-02" };
-const edition2028: RetentionEdition = { id: "ed-2028", endDate: "2028-05-01" };
+const edition2027: RetentionEdition = { id: "ed-2027", endDate: "2027-05-02", isActive: false };
+const edition2028: RetentionEdition = { id: "ed-2028", endDate: "2028-05-01", isActive: false };
 
 describe("idRetentionExpiresAt", () => {
   it("is the end of the end-date day plus the grace window", () => {
@@ -56,10 +56,24 @@ describe("isIdRetentionExpired", () => {
     ).toBe(true);
   });
 
+  // REGRESSION (#45 review item 3): the rule used to decide on `endDate` alone,
+  // so a typo in the LIVE edition's end date made its ID data purgeable.
+  it("never purges the active edition, even when its end date is long past", () => {
+    const typoedLive: RetentionEdition = {
+      id: "ed-live",
+      endDate: "2026-05-02", // meant 2027
+      isActive: true,
+    };
+    const now = new Date("2027-01-15T00:00:00Z");
+    expect(isIdRetentionExpired(typoedLive, now)).toBe(false);
+    // The same edition, inactive, IS expired — the flag is what holds it back.
+    expect(isIdRetentionExpired({ ...typoedLive, isActive: false }, now)).toBe(true);
+  });
+
   it("never purges on a malformed end date", () => {
     expect(
       isIdRetentionExpired(
-        { id: "bad", endDate: "not-a-date" },
+        { id: "bad", endDate: "not-a-date", isActive: false },
         new Date("2999-01-01T00:00:00Z"),
       ),
     ).toBe(false);
