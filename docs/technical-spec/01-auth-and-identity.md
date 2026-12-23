@@ -136,6 +136,11 @@ boundaries than password + TOTP.
   generic messages. Sign-up is enumeration-safe only because
   `emailAndPassword.requireEmailVerification` is derived true whenever an
   email provider is configured.
+- **Confirming an email**: the browser that signs up gets a signed cookie. If
+  the verification link is opened without it, the password, linked accounts,
+  passkeys, two-factor and sessions set up before that point are removed
+  before the email is confirmed. The owner is signed in, and an email asks
+  them to choose a new password.
 - **CSRF / callbacks**: `trustedOrigins` is explicit absolute URLs only,
   never wildcards — the documented ATO bypass class
   (GHSA-vp58-j275-797x) targeted exactly a wildcard/scheme-less
