@@ -32,10 +32,10 @@
     "@quagga/typescript-config": "workspace:*",
     "@simplewebauthn/server": "^13.3.2",
     "@types/node": "^24.19.4",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }
