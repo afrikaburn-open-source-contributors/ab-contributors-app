@@ -296,6 +296,16 @@ jobs:
           - persona: supplier
             label: "supplier · onboarding, documents, standing"
             side: suppliers
+          # NOT A PERSONA: one spec, run with the limiter as production has it.
+          # Every other shard raises the auth rate-limit ceiling (see
+          # scripts/e2e-local.sh), because parallel sign-ups from 127.0.0.1
+          # would otherwise trip it, so auth-rate-limit.spec.ts skipped itself
+          # on every run and the throttle on wrong-password sign-ins was pinned
+          # by nothing. Here the ceiling is left at Better Auth's defaults and a
+          # missing 429 fails the job (E2E_EXPECT_RATE_LIMIT, see the run step).
+          - persona: auth-limits
+            label: "auth limits · the wrong-password throttle at production defaults"
+            side: web
     steps:
       - uses: actions/checkout@v4
 
@@ -416,6 +426,13 @@ jobs:
         run: |
           if [ "${{ matrix.persona }}" = "anon" ]; then
             ./scripts/e2e-local.sh specs/anon tests
+          elif [ "${{ matrix.persona }}" = "auth-limits" ]; then
+            # 0 is "not set" to resolveRateLimit (packages/auth/src/env.ts), so
+            # Better Auth's own defaults stand, as on a real deployment. The
+            # `:-` defaults in e2e-local.sh keep a non-empty value.
+            AUTH_RATE_LIMIT_WINDOW_SECONDS=0 AUTH_RATE_LIMIT_MAX=0 \
+              E2E_EXPECT_RATE_LIMIT=1 \
+              ./scripts/e2e-local.sh specs/new-burner/auth-rate-limit.spec.ts
           else
             ./scripts/e2e-local.sh specs/${{ matrix.persona }}
           fi
