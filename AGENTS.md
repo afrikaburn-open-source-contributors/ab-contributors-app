@@ -453,8 +453,11 @@ accounts as live`. Lowercase, imperative, no full stop, ≤72 chars, scope from 
 - **The typed PR template's Database and Risk Matrix sections are load-bearing.**
   The product is deployed; "no schema changes" is a real and useful answer, and
   leaving it blank is not. Use the `database` template when a migration is in the
-  diff. For Risk Matrix, omit any dimension that does not apply (delete the line)
-  — do not write "n/a" or explain the omission.
+  diff. If the same PR also ships new behaviour, use the `feature` template
+  instead and add the `database` template's **Generator path** section, its
+  **Database** rows, and its migration **Testing** rows (Migration locally, App
+  queries). For Risk Matrix, omit any dimension that does not apply (delete the
+  line) — do not write "n/a" or explain the omission.
 - **Every PR needs a maintainer approval** (branch protection). High-blast-radius
   paths — migrations, `packages/auth`, `packages/core`, root governance files —
   still deserve careful review; that is judgment and the Risk Matrix on the PR

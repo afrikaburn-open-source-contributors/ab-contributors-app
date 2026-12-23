@@ -48,7 +48,9 @@ Agent: fill the sections after Summary.
 **Behaviour change:**
 **Rollback:**
 
-<!-- Database: "None." or use the database template when schema.ts / a migration is in the diff. Never hand-write a migration. -->
+<!-- Database: "None." When schema.ts / a migration is also in the diff, keep this template and add the
+     database template's Generator path section above this one, its Database rows here, and its
+     Migration locally / App queries rows under Testing. Never hand-write a migration. -->
 ### Database
 None.
 

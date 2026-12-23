@@ -19,7 +19,7 @@ leave the agent sections after it for the agent (see CONTRIBUTING.md).
 
 - [Feature](?expand=1&template=feature.md) — new user-visible behaviour · prove **Implements** + who is affected
 - [Fix](?expand=1&template=fix.md) — correcting broken behaviour · prove the bug is real (**Regression proof**)
-- [Database](?expand=1&template=database.md) — `schema.ts` / generated migration · prove production-safe migrate path
+- [Database](?expand=1&template=database.md) — `schema.ts` / generated migration · prove production-safe migrate path (with new behaviour too, use Feature and add the database sections)
 - [Security](?expand=1&template=security.md) — auth, sessions, privacy, authz · prove the **server** boundary
 - [Docs](?expand=1&template=docs.md) — specs / process · prove **Modifies** (north star) or document against it
 - [Chore](?expand=1&template=chore.md) — deps, CI, tooling · prove behaviour is unchanged (**Exempt**)
