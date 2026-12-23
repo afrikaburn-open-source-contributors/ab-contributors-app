@@ -354,6 +354,11 @@ So, in this repo:
   agent skills or add abstraction on top of the workflow that already exists
   without raising it first. The commands in this file are the interface.
   Suggest, don't add.
+  The one agreed skill is `review-pr`
+  ([`.claude/skills/review-pr/`](.claude/skills/review-pr/SKILL.md)): when someone
+  asks for a pull request review, follow it. Its `SKILL.md` is shared with
+  `ab-gas-app` and `ab-container-app`, so change it in all three. A review it posts
+  never counts as the maintainer approval.
 - **Specs are contracts.** Feature behavior lives in `docs/technical-spec/*.md`
   and the legacy `docs/*-spec.md` files being migrated into it; update the spec
   when the governing Requirements section or Decision Record changes, then
