@@ -1,0 +1,49 @@
+{
+  "realm": "afrikaburn-test",
+  "displayName": "AfrikaBurn (LOCAL TEST — not login.afrikaburn.net)",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "contributors-local",
+      "name": "Contributors App (local test)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "local-test-secret-not-a-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/api/auth/oauth2/callback/afrikaburn",
+        "http://localhost:3001/api/auth/oauth2/callback/afrikaburn",
+        "http://localhost:3002/api/auth/oauth2/callback/afrikaburn"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "burner-one",
+      "enabled": true,
+      "email": "burner-one@afrikaburn-test.local",
+      "emailVerified": true,
+      "firstName": "Burner",
+      "lastName": "One",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-test-password-not-a-secret",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

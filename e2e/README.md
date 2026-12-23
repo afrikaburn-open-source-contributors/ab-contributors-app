@@ -85,13 +85,13 @@ test("a camp registers", async ({ webPage }) => {
 
 ### Fixtures (`e2e/fixtures.ts`)
 
-| Fixture                    | Type                      | Notes                                                                |
-| -------------------------- | ------------------------- | -------------------------------------------------------------------- |
-| `webPage`                  | `Page`                    | Isolated context against the **web** app.                            |
-| `orgPage`                  | `Page`                    | Isolated context against the **org** app.                            |
-| `suppliersPage`            | `Page`                    | Isolated context against the **suppliers** app.                      |
-| `makeAppPage(app)`         | `(app) => Promise<Page>`  | Make an extra isolated page for any app; auto-closed.                |
-| `holdDeploymentLock(name)` | `(name) => Promise<void>` | Hold a cross-worker lock on deployment-wide state until test end.    |
+| Fixture                    | Type                      | Notes                                                             |
+| -------------------------- | ------------------------- | ----------------------------------------------------------------- |
+| `webPage`                  | `Page`                    | Isolated context against the **web** app.                         |
+| `orgPage`                  | `Page`                    | Isolated context against the **org** app.                         |
+| `suppliersPage`            | `Page`                    | Isolated context against the **suppliers** app.                   |
+| `makeAppPage(app)`         | `(app) => Promise<Page>`  | Make an extra isolated page for any app; auto-closed.             |
+| `holdDeploymentLock(name)` | `(name) => Promise<void>` | Hold a cross-worker lock on deployment-wide state until test end. |
 
 Each app gets its **own** context/page because cross-subdomain SSO does **not**
 span the different hosts of a preview — sign in on the app you are testing. All
@@ -146,6 +146,19 @@ inbox) is present only when the account was created against real mail capture.
   reached from a Vercel preview, so it would stop testing the real deployment.
   `getTestInstance()`/`getOTP()` (option d) is in-process only — useless against a
   deployed preview.
+
+## Sign in with AfrikaBurn (local Keycloak)
+
+- `E2E_AFRIKABURN=1 ./scripts/e2e-local.sh tests/afrikaburn.spec.ts` starts a
+  **local** Keycloak (compose profile `afrikaburn`, realm in `e2e/keycloak/`)
+  and points the apps at it. We never test against `login.afrikaburn.net`.
+- There is no inbox locally, so the take-back journey builds its verification
+  link with the local `BETTER_AUTH_SECRET` (`lib/keycloak.ts`). That is
+  test-side only and cannot work against a deployment whose secret the suite
+  does not hold — no product side door.
+- The provider round trip is also checked without a browser:
+  `pnpm --filter @quagga/auth test:keycloak` (needs only the Keycloak
+  container).
 
 ## Google & god access — honest limitations
 

@@ -119,6 +119,23 @@ describe("describeSignInMethods", () => {
     ).toBe("Email, Google, Github");
   });
 
+  it("labels afrikaburn as AfrikaBurn and orders Email, AfrikaBurn, Google", () => {
+    // Spec 08: the Sign-in methods page names the AfrikaBurn connection. An
+    // unmapped id would fall through to the title-case path and read
+    // "Afrikaburn"; a wrong rank would make two accounts with the same three
+    // methods read differently.
+    expect(describeSignInMethods(linked("afrikaburn"))).toBe("AfrikaBurn");
+    expect(
+      describeSignInMethods(linked("google", "afrikaburn", "credential")),
+    ).toBe("Email, AfrikaBurn, Google");
+    expect(describeSignInMethods(linked("google", "afrikaburn"))).toBe(
+      "AfrikaBurn, Google",
+    );
+    expect(
+      describeSignInMethods(linked("github", "afrikaburn", "credential")),
+    ).toBe("Email, AfrikaBurn, Github");
+  });
+
   it("de-duplicates two accounts on the same provider into one label", () => {
     // Better Auth can hold more than one `credential` row; "Email, Email" would
     // read as two independent ways in and make the last-method guard's warning

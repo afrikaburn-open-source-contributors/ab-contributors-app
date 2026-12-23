@@ -15,6 +15,7 @@ import { Checkbox } from "@quagga/ui/components/checkbox";
 import { Field } from "@quagga/ui/components/field";
 import { Input } from "@quagga/ui/components/input";
 import { PasswordInput } from "@quagga/ui/components/password-input";
+import { AfrikaBurnSignInButton } from "@quagga/ui/components/afrikaburn-sign-in";
 import {
   Select,
   SelectContent,
@@ -51,7 +52,17 @@ const SUPPLIER_BASICS_URL =
 
 const GENERIC_PROBLEM = "Something went wrong. Please try again in a moment.";
 
-export function SupplierSignUpForm() {
+export function SupplierSignUpForm({
+  afrikaBurnEnabled = false,
+}: {
+  /**
+   * Sign in with AfrikaBurn (Spec 08), offered here as a secondary route: the
+   * server page passes `isAfrikaBurnConfigured`, so it never renders where
+   * the provider (or an email provider) is missing. The business details are
+   * then asked for by the portal's register step after sign-in.
+   */
+  afrikaBurnEnabled?: boolean;
+} = {}) {
   const router = useRouter();
 
   const [businessName, setBusinessName] = React.useState("");
@@ -62,6 +73,7 @@ export function SupplierSignUpForm() {
   const [acknowledged, setAcknowledged] = React.useState(false);
 
   const [pending, setPending] = React.useState(false);
+  const [afrikaBurnPending, setAfrikaBurnPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
@@ -72,7 +84,8 @@ export function SupplierSignUpForm() {
     email.trim().length > 0 &&
     category.length > 0 &&
     acknowledged &&
-    !pending;
+    !pending &&
+    !afrikaBurnPending;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -306,6 +319,21 @@ export function SupplierSignUpForm() {
         <Mail className="h-3.5 w-3.5" aria-hidden />
         We&apos;ll email you a verification link.
       </p>
+
+      {afrikaBurnEnabled ? (
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <p className="text-sm text-muted-foreground">
+            Already have an AfrikaBurn account? Sign in with it instead, then
+            add your business details.
+          </p>
+          <AfrikaBurnSignInButton
+            client={authClient}
+            callbackURL="/onboarding"
+            disabled={pending}
+            onPendingChange={setAfrikaBurnPending}
+          />
+        </div>
+      ) : null}
 
       <p className="text-center text-sm text-muted-foreground">
         Already registered?{" "}

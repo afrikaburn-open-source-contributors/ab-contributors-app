@@ -135,6 +135,8 @@
 //     validateDocumentBinding, applyDocumentAcksToSteps (./supplier-documents)
 //   - security events: describeSecurityEvent, SECURITY_EVENT_TITLES — display
 //     titles for the account "recent security events" feed (./security-events)
+//   - Sign in with AfrikaBurn (Spec 08): the error route and the message for
+//     each error code, with a plain fallback (./afrikaburn-sign-in)
 //   - ID retention: identifyPurgeableIdBios, isIdRetentionExpired,
 //     buildIdPurgePatch, ID_RETENTION_GRACE_DAYS — POPIA storage-limitation rule
 //     for gate-verification ID data after an edition ends (./id-retention)
@@ -225,6 +227,7 @@ export * from "./security-notifications";
 export * from "./supplier-code";
 export * from "./supplier-documents";
 export * from "./security-events";
+export * from "./afrikaburn-sign-in";
 export * from "./id-retention";
 // Creative-project parity: WAP, safety documents, carry-forward (epic #52).
 export * from "./project-registration";

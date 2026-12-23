@@ -58,13 +58,17 @@ const recordSecurityEvent = vi.fn();
 const listAccountSessionsApi = vi.fn();
 const listAccountPasskeysApi = vi.fn();
 const listLinkedAccountsApi = vi.fn();
+const disconnectAfrikaBurnApi = vi.fn();
+const parseSetCookies = vi.fn();
 vi.mock("@quagga/auth/account", () => ({
+  disconnectAfrikaBurn: (...args: unknown[]) =>
+    disconnectAfrikaBurnApi(...args),
   resolveAccountUser: (...args: unknown[]) => resolveAccountUser(...args),
   recordSecurityEvent: (...args: unknown[]) => recordSecurityEvent(...args),
   listAccountSessions: (...args: unknown[]) => listAccountSessionsApi(...args),
   listAccountPasskeys: (...args: unknown[]) => listAccountPasskeysApi(...args),
   listLinkedAccounts: (...args: unknown[]) => listLinkedAccountsApi(...args),
-  parseSetCookies: () => [],
+  parseSetCookies: (...args: unknown[]) => parseSetCookies(...args),
 }));
 
 vi.mock("next/headers", () => ({
@@ -83,6 +87,7 @@ import {
 } from "@/lib/account";
 import {
   changePassword,
+  disconnectAfrikaBurn,
   revokeOtherSessions,
   revokeSession,
 } from "@/lib/actions/account";
@@ -108,9 +113,13 @@ beforeEach(() => {
     getSession,
     requestPasswordResetApi,
     resetPasswordApi,
+    disconnectAfrikaBurnApi,
+    parseSetCookies,
   ]) {
     fn.mockReset();
   }
+  parseSetCookies.mockReturnValue([]);
+  disconnectAfrikaBurnApi.mockResolvedValue({ ok: true, headers: null });
   getSession.mockResolvedValue({
     user: { id: "auth-1", email: "alice@example.com", emailVerified: true },
   });
@@ -448,6 +457,63 @@ describe("session revocation", () => {
     const result = await revokeSession({ token: "" });
     expect(result.ok).toBe(false);
     expect(revokeSessionApi).not.toHaveBeenCalled();
+  });
+});
+
+describe("disconnectAfrikaBurn (Spec 08)", () => {
+  it("applies the rotated cookie and records the event against the account", async () => {
+    const rotated = new Headers({ "set-cookie": "session=new; Path=/" });
+    disconnectAfrikaBurnApi.mockResolvedValue({ ok: true, headers: rotated });
+
+    await expect(disconnectAfrikaBurn()).resolves.toEqual({
+      ok: true,
+      message:
+        "AfrikaBurn is disconnected, and your other devices are signed out.",
+    });
+    expect(disconnectAfrikaBurnApi).toHaveBeenCalledWith(expect.any(Headers));
+    expect(parseSetCookies).toHaveBeenCalledWith(rotated);
+    expect(recordSecurityEvent).toHaveBeenCalledWith(
+      expect.any(Headers),
+      "user-1",
+      "afrikaburn_disconnected",
+    );
+  });
+
+  it("applies no cookie when the helper returned none", async () => {
+    await expect(disconnectAfrikaBurn()).resolves.toMatchObject({ ok: true });
+    expect(recordSecurityEvent).toHaveBeenCalledTimes(1);
+    expect(parseSetCookies).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the helper's refusal and records nothing", async () => {
+    disconnectAfrikaBurnApi.mockResolvedValue({
+      ok: false,
+      reason: "This is your only way to sign in.",
+    });
+    await expect(disconnectAfrikaBurn()).resolves.toEqual({
+      ok: false,
+      error: "This is your only way to sign in.",
+    });
+    expect(disconnectAfrikaBurnApi).toHaveBeenCalledTimes(1);
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses on an env-less deployment without asking the helper", async () => {
+    delete process.env.BETTER_AUTH_SECRET;
+    const result = await disconnectAfrikaBurn();
+    expect(result.ok).toBe(false);
+    expect(disconnectAfrikaBurnApi).not.toHaveBeenCalled();
+  });
+
+  it("refuses a caller with no signed-in identity", async () => {
+    getSession.mockResolvedValue(null);
+    resolveAccountUser.mockResolvedValue(null);
+    const result = await disconnectAfrikaBurn();
+    expect(result).toEqual({
+      ok: false,
+      error: "Sign in to manage your account.",
+    });
+    expect(disconnectAfrikaBurnApi).not.toHaveBeenCalled();
   });
 });
 

@@ -8,6 +8,7 @@ import { Field } from "@quagga/ui/components/field";
 import { Input } from "@quagga/ui/components/input";
 import { PasswordInput } from "@quagga/ui/components/password-input";
 import { AccountTwoFactorChallenge } from "@quagga/ui/components/account-two-factor-challenge";
+import { AfrikaBurnSignInButton } from "@quagga/ui/components/afrikaburn-sign-in";
 import {
   INVITE_AUTH_PARAM,
   INVITE_AUTH_MARKER,
@@ -16,7 +17,8 @@ import {
 import { authClient } from "@/lib/auth-client";
 import { navigateOnwards } from "@/lib/client-navigation";
 
-// Branded email/password + Google auth form (design canvas frame u87N7). One
+// Branded email/password + Google (+ AfrikaBurn, when configured) auth form
+// (design canvas frame u87N7). One
 // password field (no confirm), show/hide toggle, length-based strength on
 // sign-up. All messages are enumeration-safe per docs/technical-spec/02-accounts-and-account-security.md
 // — nothing reveals whether an account exists.
@@ -38,8 +40,15 @@ const GENERIC_PROBLEM = "Something went wrong. Please try again in a moment.";
 export function AuthForm({
   mode,
   redirectTo = "/",
+  afrikaBurnEnabled = false,
 }: {
   mode: AuthMode;
+  /**
+   * Sign in with AfrikaBurn (Spec 08): the server page passes
+   * `isAfrikaBurnConfigured`, so the button never renders where the provider
+   * (or an email provider) is missing.
+   */
+  afrikaBurnEnabled?: boolean;
   /**
    * Where a completed sign-in lands. Only ever an INTERNAL path chosen by the
    * server (see app/auth/[...path]/page.tsx) — never read from user input — so
@@ -62,6 +71,7 @@ export function AuthForm({
   const [password, setPassword] = React.useState("");
   const [pending, setPending] = React.useState(false);
   const [googlePending, setGooglePending] = React.useState(false);
+  const [afrikaBurnPending, setAfrikaBurnPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   // Set when a correct password returns a 2FA challenge instead of a session.
@@ -198,7 +208,7 @@ export function AuthForm({
     }
   }
 
-  const busy = pending || googlePending;
+  const busy = pending || googlePending || afrikaBurnPending;
 
   // 2FA gate: password verified, now the second factor. The shared challenge
   // offers both an authenticator code and a backup code, so a lost authenticator
@@ -290,6 +300,18 @@ export function AuthForm({
         </span>
         <span className="h-px flex-1 bg-border" />
       </div>
+
+      {afrikaBurnEnabled ? (
+        // Above Google, below the email form: the spec wants it first, but
+        // moving it above the form waits on the design canvas (frame u87N7,
+        // an open design question in Spec 08).
+        <AfrikaBurnSignInButton
+          client={authClient}
+          callbackURL={redirectTo}
+          disabled={busy}
+          onPendingChange={setAfrikaBurnPending}
+        />
+      ) : null}
 
       <Button
         type="button"

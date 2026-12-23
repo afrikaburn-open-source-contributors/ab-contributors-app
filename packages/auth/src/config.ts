@@ -12,12 +12,29 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import { createAuthMiddleware } from "better-auth/api";
 import { passkey } from "@better-auth/passkey";
 import { cancelPendingDeletion, createHttpDb, schema } from "@quagga/db";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@quagga/core";
 import { sendAuthEmail } from "./email";
 import { isReauth } from "./reauth";
 import {
+  afrikaBurnAfterHook,
+  afrikaBurnBeforeHook,
+  afrikaBurnProvider,
+  isAfrikaBurnCallback,
+  refuseTwoFactorAfrikaBurnSession,
+  STRIPPED_TOKEN_FIELDS,
+} from "./afrikaburn";
+import { reclaimIfOutside, type ReclaimDeps } from "./afrikaburn-reclaim";
+import {
+  endAllSessions,
+  recordAuthSecurityEvent,
+  removeWaysIn,
+} from "./afrikaburn-store";
+import {
+  AFRIKABURN_PROVIDER_ID,
   AUTH_RP_NAME,
   AUTH_SESSION,
   authConfigWarnings,
@@ -31,8 +48,26 @@ import {
   resolveRateLimit,
   resolveUseSecureCookies,
   isEmailProviderConfigured,
+  resolveAfrikaBurnOidc,
   type AuthEnv,
 } from "./env";
+
+/**
+ * What the options need from the running instance. Only the AfrikaBurn
+ * take-back uses it (to tell "inside the account" from "outside"), and
+ * `createAuth` fills it in once the instance exists. Without it, every
+ * request counts as outside, which is the safe side.
+ */
+export interface AuthRuntime {
+  getSession?: (
+    headers: Headers,
+  ) => Promise<{ user: { id: string } } | null | undefined>;
+}
+
+function requestHeaders(ctx: unknown): Headers | undefined {
+  const c = ctx as { headers?: Headers; request?: Request } | null | undefined;
+  return c?.headers ?? c?.request?.headers;
+}
 
 /**
  * Build-time placeholder secret (≥32 chars). Lets `next build`'s page-data
@@ -48,13 +83,55 @@ const PLACEHOLDER_SECRET =
  * Drizzle adapter to a fresh HTTP DB client (no connection is opened until a
  * query runs). Exported so tests and tooling can inspect the resolved options.
  */
-export function buildAuthOptions(env: AuthEnv = process.env) {
+export function buildAuthOptions(
+  env: AuthEnv = process.env,
+  runtime: AuthRuntime = {},
+) {
   const baseURL = resolveBaseURL(env);
   const cookieDomain = resolveCookieDomain(env);
   const emailProvider = isEmailProviderConfigured(env);
   const passkeyRpID = resolvePasskeyRpID(env);
   const passkeyOrigins = resolvePasskeyOrigins(env);
   const useSecureCookies = resolveUseSecureCookies(env);
+  // Sign in with AfrikaBurn (Spec 08, ENG-015). Null keeps every part of it
+  // off: no provider, no hooks, no take-back, no button.
+  const afrikaburn = resolveAfrikaBurnOidc(env);
+  // The take-back stays wired whenever an email provider exists, not only
+  // while AfrikaBurn is configured: switching the provider off (the rollback)
+  // must not let a pre-claimed account be confirmed with the pre-claimer's
+  // passkeys and two-factor still attached. On an ordinary unconfirmed
+  // account there is nothing attached, so it only ends stale sessions.
+  const takeBack = Boolean(afrikaburn) || emailProvider;
+
+  const reclaimDeps: ReclaimDeps = {
+    isInsideAccount: async (request, authUserId) => {
+      if (!request || !runtime.getSession) return false;
+      try {
+        const current = await runtime.getSession(request.headers);
+        return current?.user.id === authUserId;
+      } catch {
+        return false;
+      }
+    },
+    removeWaysIn,
+    record: (request, authUserId, email) =>
+      recordAuthSecurityEvent(
+        request?.headers,
+        authUserId,
+        email,
+        "account_reclaimed",
+      ),
+    notify: async (email, removed) => {
+      const sent = await sendAuthEmail(env, {
+        to: email,
+        kind: "account-reclaimed",
+        passwordRemoved: removed.password,
+      });
+      // Without a provider the notice is console-logged, which only happens
+      // on a local Keycloak run (resolveAfrikaBurnOidc refuses otherwise).
+      return sent || !emailProvider;
+    },
+  };
 
   return {
     appName: "AfrikaBurn Contributors",
@@ -97,7 +174,33 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
       sendResetPassword: async ({ user, url }) => {
         await sendAuthEmail(env, { to: user.email, kind: "reset", url });
       },
-      onPasswordReset: async ({ user }) => {
+      onPasswordReset: async ({ user }, request?: Request) => {
+        // Spec 08 take-back: a reset from outside an unconfirmed account
+        // removes whatever a pre-claimer attached. A reset does not confirm
+        // the email in 1.6.25, so a failure must not block the reset itself;
+        // it must still sign every device out (revokeSessionsOnPasswordReset
+        // runs only if this hook returns).
+        if (takeBack) {
+          try {
+            await reclaimIfOutside(
+              {
+                id: user.id,
+                email: user.email,
+                emailVerified: Boolean(user.emailVerified),
+              },
+              request,
+              "reset",
+              reclaimDeps,
+            );
+          } catch (err) {
+            console.error(
+              `[auth:afrikaburn] take-back on password reset failed: ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+            await endAllSessions(user.id).catch(() => undefined);
+          }
+        }
         await sendAuthEmail(env, {
           to: user.email,
           kind: "password-reset-completed",
@@ -112,6 +215,19 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
       sendVerificationEmail: async ({ user, url }) => {
         await sendAuthEmail(env, { to: user.email, kind: "verify", url });
       },
+      // Spec 08 take-back: runs BEFORE the email is marked confirmed and
+      // before autoSignInAfterVerification signs the clicker in. A throw
+      // leaves the email unconfirmed.
+      ...(takeBack
+        ? {
+            beforeEmailVerification: async (
+              user: { id: string; email: string; emailVerified: boolean },
+              request?: Request,
+            ) => {
+              await reclaimIfOutside(user, request, "verify", reclaimDeps);
+            },
+          }
+        : {}),
     },
 
     // CHANGE-EMAIL IS OFF AT THE PROVIDER, deliberately.
@@ -167,8 +283,54 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
     // hiccup here can never lock someone out of their account. The cost of that
     // choice is that a failed rescue is silent to the user, so it logs loudly.
     databaseHooks: {
+      ...(afrikaburn
+        ? {
+            account: {
+              create: {
+                // SEC-014: no AfrikaBurn token is ever stored.
+                before: async (account: { providerId: string }) =>
+                  account.providerId === AFRIKABURN_PROVIDER_ID
+                    ? { data: { ...account, ...STRIPPED_TOKEN_FIELDS } }
+                    : undefined,
+                // SEC-016: the connection is made inside Better Auth's
+                // callback, where no app server action runs.
+                after: async (
+                  account: { providerId: string; userId: string },
+                  ctx: unknown,
+                ) => {
+                  if (account.providerId !== AFRIKABURN_PROVIDER_ID) return;
+                  await recordAuthSecurityEvent(
+                    requestHeaders(ctx),
+                    account.userId,
+                    null,
+                    "afrikaburn_connected",
+                  );
+                },
+              },
+              update: {
+                // A later sign-in or re-link refreshes the row's tokens;
+                // the update carries no provider id, so key off the route.
+                before: async (data: Record<string, unknown>, ctx: unknown) =>
+                  isAfrikaBurnCallback(
+                    ctx as { path?: string; params?: Record<string, unknown> },
+                  )
+                    ? { data: { ...data, ...STRIPPED_TOKEN_FIELDS } }
+                    : undefined,
+              },
+            },
+          }
+        : {}),
       session: {
         create: {
+          // SEC-015: two-factor accounts cannot get a session through
+          // AfrikaBurn (the library asks for TOTP only on password sign-in).
+          ...(afrikaburn
+            ? {
+                before: async (session: { userId: string }, ctx: unknown) => {
+                  await refuseTwoFactorAfrikaBurnSession(session, ctx);
+                },
+              }
+            : {}),
           after: async (session: { userId: string }) => {
             // A password check on the way to REQUESTING deletion is not the
             // burner coming back. See ./reauth.
@@ -200,6 +362,18 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
               clientId: env.GOOGLE_CLIENT_ID as string,
               clientSecret: env.GOOGLE_CLIENT_SECRET as string,
             },
+          },
+        }
+      : {}),
+
+    // Sign in with AfrikaBurn's request hooks: side doors refused, our own
+    // error route forced, fresh session + no 2FA to link, and the two
+    // "already have an account" cases told apart. See ./afrikaburn.
+    ...(afrikaburn
+      ? {
+          hooks: {
+            before: createAuthMiddleware(afrikaBurnBeforeHook),
+            after: createAuthMiddleware(afrikaBurnAfterHook),
           },
         }
       : {}),
@@ -252,6 +426,12 @@ export function buildAuthOptions(env: AuthEnv = process.env) {
           userVerification: "preferred",
         },
       }),
+      // Sign in with AfrikaBurn (Spec 08): a generic OAuth provider on top of
+      // our own sessions (ENG-015). Wired only when resolveAfrikaBurnOidc
+      // says so — all three AFRIKABURN_OIDC_* values AND an email provider.
+      ...(afrikaburn
+        ? [genericOAuth({ config: [afrikaBurnProvider(afrikaburn)] })]
+        : []),
     ],
 
     advanced: {
@@ -275,7 +455,26 @@ export function createAuth(env: AuthEnv = process.env) {
   for (const warning of authConfigWarnings(env)) {
     console.warn(`[auth] ${warning}`);
   }
-  return betterAuth(buildAuthOptions(env));
+  // The take-back needs to read the requester's session from the instance
+  // these options build, so it is handed a late-bound reader. The cookie
+  // cache is skipped: a session revoked a minute ago must not count as
+  // "inside the account".
+  const late: {
+    instance?: ReturnType<
+      typeof betterAuth<ReturnType<typeof buildAuthOptions>>
+    >;
+  } = {};
+  const options = buildAuthOptions(env, {
+    getSession: async (headers) =>
+      late.instance
+        ? await late.instance.api.getSession({
+            headers,
+            query: { disableCookieCache: true },
+          })
+        : null,
+  });
+  late.instance = betterAuth(options);
+  return late.instance;
 }
 
 /**

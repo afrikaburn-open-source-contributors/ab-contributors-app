@@ -40,6 +40,21 @@ export interface AuthEnv {
   AUTH_RATE_LIMIT_MAX?: string | undefined;
   GOOGLE_CLIENT_ID?: string | undefined;
   GOOGLE_CLIENT_SECRET?: string | undefined;
+  /**
+   * Sign in with AfrikaBurn (TMI Identity, Spec 08). The issuer URL AfrikaBurn
+   * IT gives us; the OIDC discovery document is derived from it. All three are
+   * needed, and an email provider too (see resolveAfrikaBurnOidc).
+   */
+  AFRIKABURN_OIDC_ISSUER?: string | undefined;
+  AFRIKABURN_OIDC_CLIENT_ID?: string | undefined;
+  AFRIKABURN_OIDC_CLIENT_SECRET?: string | undefined;
+  /**
+   * LOCAL TESTING ONLY. Lets the AfrikaBurn provider switch on without an
+   * email provider, so `pnpm e2e:local` can drive it against a local Keycloak.
+   * Honoured only when the issuer is on localhost and no Vercel environment is
+   * set, so it can never apply to the real AfrikaBurn issuer.
+   */
+  AFRIKABURN_E2E_WITHOUT_EMAIL?: string | undefined;
   NODE_ENV?: string | undefined;
 }
 
@@ -256,6 +271,79 @@ export function isGoogleConfigured(env: AuthEnv): boolean {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 }
 
+/** Better Auth provider id for Sign in with AfrikaBurn (Spec 08). Defined
+ * in @quagga/core so the shared UI and the auth stack cannot disagree. */
+export { AFRIKABURN_PROVIDER_ID } from "@quagga/core";
+
+/** The resolved AfrikaBurn OIDC client, or null when it must stay off. */
+export interface AfrikaBurnOidcConfig {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+function trimmed(raw: string | undefined): string | undefined {
+  const v = raw?.trim();
+  return v ? v : undefined;
+}
+
+/** True when the issuer is a local test provider (http(s)://localhost or
+ * 127.0.0.1). Never true for login.afrikaburn.net. */
+export function isLocalIssuer(issuer: string | undefined): boolean {
+  if (!issuer) return false;
+  try {
+    const host = new URL(issuer).hostname;
+    return host === "localhost" || host === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+/** True when all three AFRIKABURN_OIDC_* values are present. Says nothing
+ * about the email provider; see resolveAfrikaBurnOidc for the real switch. */
+export function hasAfrikaBurnCredentials(env: AuthEnv): boolean {
+  return Boolean(
+    trimmed(env.AFRIKABURN_OIDC_ISSUER) &&
+    trimmed(env.AFRIKABURN_OIDC_CLIENT_ID) &&
+    trimmed(env.AFRIKABURN_OIDC_CLIENT_SECRET),
+  );
+}
+
+/**
+ * The AfrikaBurn OIDC client to wire, or null to leave the provider (and its
+ * button) off entirely.
+ *
+ * Spec 08: an account that comes from AfrikaBurn starts with an UNCONFIRMED
+ * email, and only our own verification email can confirm it; the recovery
+ * route is password reset, which is also an email. So the provider MUST NOT
+ * be configured in a deployment without an email provider. The one exception
+ * is AFRIKABURN_E2E_WITHOUT_EMAIL against a localhost issuer outside Vercel,
+ * which is how the local Keycloak suite runs.
+ */
+export function resolveAfrikaBurnOidc(
+  env: AuthEnv,
+): AfrikaBurnOidcConfig | null {
+  if (!hasAfrikaBurnCredentials(env)) return null;
+  // Kept EXACTLY as configured: `iss` is compared byte for byte.
+  const issuer = trimmed(env.AFRIKABURN_OIDC_ISSUER) as string;
+  const localWithoutEmail =
+    parseBoolEnv(env.AFRIKABURN_E2E_WITHOUT_EMAIL) === true &&
+    isLocalIssuer(issuer) &&
+    !env.VERCEL_ENV;
+  if (!isEmailProviderConfigured(env) && !localWithoutEmail) return null;
+  return {
+    issuer,
+    clientId: trimmed(env.AFRIKABURN_OIDC_CLIENT_ID) as string,
+    clientSecret: trimmed(env.AFRIKABURN_OIDC_CLIENT_SECRET) as string,
+  };
+}
+
+/** True when Sign in with AfrikaBurn is switched on: the button renders and
+ * the provider is wired. The console's System panel reports this yes/no. */
+export function isAfrikaBurnConfigured(env: AuthEnv): boolean {
+  return resolveAfrikaBurnOidc(env) !== null;
+}
+
 /**
  * The WebAuthn Relying Party ID for passkeys. THE ONE near-irreversible passkey
  * decision (docs/technical-spec/01-auth-and-identity.md): scope it to the registrable APEX so a single
@@ -342,6 +430,14 @@ export function authConfigWarnings(env: AuthEnv): string[] {
       "BETTER_AUTH_REQUIRE_EMAIL_VERIFICATION is explicitly false — an email " +
         "provider is configured, so reset/notification email is sent, but sign-in " +
         "is NOT gated on email verification.",
+    );
+  }
+
+  if (hasAfrikaBurnCredentials(env) && !isAfrikaBurnConfigured(env)) {
+    warnings.push(
+      "AFRIKABURN_OIDC_* is set but no email provider (RESEND_API_KEY) is " +
+        "configured — Sign in with AfrikaBurn stays OFF. Accounts from " +
+        "AfrikaBurn need our own verification email (Spec 08).",
     );
   }
 

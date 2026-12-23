@@ -11,7 +11,10 @@ import {
   passwordChangedNotification,
 } from "@quagga/core";
 import { auth, sendSingleEmail } from "@quagga/auth";
-import { recordSecurityEvent } from "@quagga/auth/account";
+import {
+  disconnectAfrikaBurn as disconnectAfrikaBurnAtProvider,
+  recordSecurityEvent,
+} from "@quagga/auth/account";
 
 import { getDb } from "@/lib/db";
 import { isAuthConfigured } from "@/lib/config";
@@ -209,5 +212,35 @@ export async function revokeOtherSessions(): Promise<AccountActionResult> {
     );
     revalidatePath("/account/security");
     return { message: "Every other device has been signed out." };
+  });
+}
+
+// --- Sign in with AfrikaBurn (Spec 08) ------------------------------------
+
+/**
+ * Disconnect Sign in with AfrikaBurn. The shared helper enforces the
+ * last-method rule and the fresh session (`/unlink-account`), and signs every
+ * other device out; this app applies the rotated cookie and records the
+ * security event against the signed-in account.
+ */
+export async function disconnectAfrikaBurn(): Promise<AccountActionResult> {
+  return run(async () => {
+    const account = await requirePortalAccount();
+    if (!isAuthConfigured()) throw new Error("Sign-in isn't configured yet.");
+    const result = await disconnectAfrikaBurnAtProvider(await headers());
+    if (!result.ok) throw new Error(result.reason);
+    if (result.headers) await applyAuthCookies(result.headers);
+    await recordSecurityEvent(
+      await headers(),
+      account.id,
+      "afrikaburn_disconnected",
+    );
+    revalidatePath("/account");
+    revalidatePath("/account/security");
+    return {
+      message:
+        result.warning ??
+        "AfrikaBurn is disconnected, and your other devices are signed out.",
+    };
   });
 }

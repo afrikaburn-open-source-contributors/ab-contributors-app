@@ -17,15 +17,17 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:keycloak": "vitest run --config vitest.keycloak.config.ts"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.5",
+    "@better-auth/passkey": "1.6.25",
     "@quagga/core": "workspace:*",
     "@quagga/db": "workspace:*",
     "@quagga/types": "workspace:*",
     "better-auth": "1.6.25",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "jose": "6.2.4"
   },
   "devDependencies": {
     "@quagga/eslint-config": "workspace:*",

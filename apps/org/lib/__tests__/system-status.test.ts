@@ -33,6 +33,9 @@ function secretiveEnv(): SystemEnv {
     BLOB_READ_WRITE_TOKEN: `blob_${SECRET}`,
     GOOGLE_CLIENT_ID: `gid-${SECRET}`,
     GOOGLE_CLIENT_SECRET: `gsec-${SECRET}`,
+    AFRIKABURN_OIDC_ISSUER: "https://login.afrikaburn.example/realms/tmi",
+    AFRIKABURN_OIDC_CLIENT_ID: `abid-${SECRET}`,
+    AFRIKABURN_OIDC_CLIENT_SECRET: `absec-${SECRET}`,
     PGCRYPTO_KEY: `pg-${SECRET}`,
     GOD_EMAILS: `${SECRET}@example.com, second-${SECRET}@example.com`,
     AUTH_RATE_LIMIT_MAX: "500",
@@ -315,6 +318,57 @@ describe("security checks explain WHY, not just what", () => {
   });
 });
 
+describe("AfrikaBurn sign-in (Spec 08)", () => {
+  const CREDS: SystemEnv = {
+    AFRIKABURN_OIDC_ISSUER: "https://login.afrikaburn.example/realms/tmi",
+    AFRIKABURN_OIDC_CLIENT_ID: "ab-client-id-value",
+    AFRIKABURN_OIDC_CLIENT_SECRET: "ab-client-secret-value",
+  };
+
+  it("says Configured when the credentials and an email provider are set", () => {
+    const c = check(
+      { ...CREDS, RESEND_API_KEY: "re_key" },
+      OK_PROBE,
+      "afrikaburn",
+    );
+    expect(c.label).toBe("AfrikaBurn sign-in");
+    expect(c.value).toBe("Configured");
+    expect(c.tone).toBe("ok");
+  });
+
+  it("says Not configured when nothing is set, without alarm", () => {
+    const c = check({}, OK_PROBE, "afrikaburn");
+    expect(c.value).toBe("Not configured");
+    expect(c.tone).toBe("degraded");
+  });
+
+  it("needs attention when the credentials are set but email is not", () => {
+    // The auth stack keeps the provider off without an email sender; the
+    // panel must agree with it rather than call the credentials enough.
+    const c = check(CREDS, OK_PROBE, "afrikaburn");
+    expect(c.value).toBe("Not configured");
+    expect(c.tone).toBe("attention");
+    expect(c.detail).toMatch(/email provider/i);
+    expect(c.env).toContain("RESEND_API_KEY");
+  });
+
+  it("names the variables but never prints their values", () => {
+    const env: SystemEnv = { ...CREDS, RESEND_API_KEY: "re_key" };
+    const c = check(env, OK_PROBE, "afrikaburn");
+    expect(c.env).toContain("AFRIKABURN_OIDC_CLIENT_SECRET");
+    const strings = renderedStrings(env, OK_PROBE).join("\n");
+    expect(strings).toContain("AfrikaBurn sign-in");
+    expect(strings).not.toContain("ab-client-secret-value");
+    expect(strings).not.toContain("ab-client-id-value");
+  });
+
+  it("redacts an echoed AfrikaBurn secret", () => {
+    expect(redactSecrets("upstream said ab-client-secret-value", CREDS)).toBe(
+      "upstream said [AFRIKABURN_OIDC_CLIENT_SECRET redacted]",
+    );
+  });
+});
+
 describe("the headline", () => {
   it("names what needs attention rather than counting it", () => {
     const { headline } = deriveSystemStatus({}, { kind: "not_configured" });
@@ -351,6 +405,9 @@ describe("the headline", () => {
       BLOB_READ_WRITE_TOKEN: "blob_token",
       GOOGLE_CLIENT_ID: "gid",
       GOOGLE_CLIENT_SECRET: "gsecret",
+      AFRIKABURN_OIDC_ISSUER: "https://login.afrikaburn.example/realms/tmi",
+      AFRIKABURN_OIDC_CLIENT_ID: "abid",
+      AFRIKABURN_OIDC_CLIENT_SECRET: "absecret",
       PGCRYPTO_KEY: "a-perfectly-long-key",
       GOD_EMAILS: "someone@example.com, another@example.com",
     };

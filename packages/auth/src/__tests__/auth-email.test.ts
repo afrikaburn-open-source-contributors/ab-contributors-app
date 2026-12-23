@@ -20,7 +20,8 @@ import { sendAuthEmail, sendSingleEmail, type AuthEmailKind } from "../email";
 // ordinary wording change look like a security regression, and that trains
 // people to edit tests until they pass. What is asserted are the invariants: a
 // non-empty subject, exactly one recipient, a link in the three kinds that
-// carry a token and NO link in the two that are notices.
+// carry a token and NO link in the three that are notices (reset completed,
+// deletion cancelled, account reclaimed).
 
 type Captured = {
   url: string;
@@ -85,6 +86,7 @@ const ALL_KINDS: AuthEmailKind[] = [
   "change-email",
   "password-reset-completed",
   "deletion-cancelled",
+  "account-reclaimed",
 ];
 
 // --- Env-less: log, and say honestly that nothing was delivered ------------
@@ -147,20 +149,39 @@ describe("every kind of auth email", () => {
     }
   });
 
-  it("puts the link in the three token kinds and in neither notice", async () => {
+  it("puts the link in the three token kinds and in none of the notices", async () => {
     const url = "https://app.test/go?token=abc";
     for (const kind of ALL_KINDS) {
       await sendAuthEmail(KEYED, { to: "alice@example.com", kind, url });
     }
 
     const carriesUrl = captured.map((c) => c.body.text.includes(url));
-    expect(carriesUrl).toEqual([true, true, true, false, false]);
-    // Stated the strong way for the two notices: no link of ANY kind. A
+    expect(carriesUrl).toEqual([true, true, true, false, false, false]);
+    // Stated the strong way for the three notices: no link of ANY kind. A
     // "your password was reset" notice that grows a clickable URL is a
     // phishing template with our name on it.
     for (const c of captured.slice(3)) {
       expect(c.body.text).not.toMatch(/https?:\/\//);
     }
+  });
+
+  it("says the password went only when the take-back removed it", async () => {
+    // The owner needs to know to use "Forgot password"; telling everyone
+    // their password went would send every reclaimed owner to reset for
+    // nothing.
+    await sendAuthEmail(KEYED, {
+      to: "alice@example.com",
+      kind: "account-reclaimed",
+      passwordRemoved: true,
+    });
+    await sendAuthEmail(KEYED, {
+      to: "alice@example.com",
+      kind: "account-reclaimed",
+    });
+    expect(captured[0]?.body.text).toContain("the account's password");
+    expect(captured[0]?.body.text).toContain("Forgot password");
+    expect(captured[1]?.body.text).not.toContain("the account's password");
+    expect(captured[1]?.body.text).not.toContain("Forgot password");
   });
 
   it("degrades a missing url to an empty string rather than the word undefined", async () => {
