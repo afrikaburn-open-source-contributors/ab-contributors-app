@@ -33,9 +33,9 @@
     "husky": "^9.1.7",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
-    "turbo": "^2.11.16",
+    "turbo": "^2.11.17",
     "typescript": "^6.0.3",
-    "vite": "^8.4.2"
+    "vite": "^8.4.5"
   },
   "packageManager": "pnpm@10.30.0",
   "engines": {
